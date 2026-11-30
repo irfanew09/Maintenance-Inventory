@@ -131,7 +131,7 @@
  IndexedDB     mims_data_db/wh_dash_v1 : seluruh data S (JSON). JANGAN ganti nama
                                      kunci ini, data pengguna lama akan hilang.
  localStorage  wh_theme_v1         : 'light' | 'dark'
- sessionStorage wh_session_v1      : username yang sedang login (hilang saat tab ditutup)
+ localStorage   wh_session_v1      : username/sesi PIC yang sedang login (bertahan setelah tab/browser ditutup; hilang saat Logout)
  localStorage  mims_autobackup_cfg : pengaturan Auto Backup
  IndexedDB     mims_autobackup_db  : handle folder tujuan Auto Backup
  localStorage  mims_fb_dirty / mims_fb_device : penanda perubahan belum terkirim & id perangkat (Firebase)
@@ -1297,7 +1297,7 @@ function itemUsageRef(id){
               catatan dokumentasi bagian 10).
    Tampilan : Overlay #loginOverlay (markup di <body>). Form #loginForm dikirim lewat submit
               agar klik tombol dan tombol Enter sama-sama bekerja.
-   Sesi     : username disimpan di sessionStorage wh_session_v1; checkSession() memulihkannya saat boot.
+   Sesi     : username disimpan di localStorage wh_session_v1 (tetap login saat dibuka kembali); checkSession() memulihkannya saat boot.
    Cara ubah: Kata sandi -> pengecekan p!=='123' di doLogin(). Akun/peran -> ACCOUNTS (bagian 05).
    ========================================================================== */
 
@@ -1326,7 +1326,7 @@ async function doLogin(){
  if(err)err.style.display='none';
  currentUser=role;currentPicId=picId;
  currentUsername=picId?((S.pics||[]).find(x=>x.id===picId)||{}).username||u:u;
- try{sessionStorage.setItem('wh_session_v1',sess)}catch(e){/* Login tetap dapat berjalan tanpa penyimpanan sesi */}
+ try{localStorage.setItem('wh_session_v1',sess)}catch(e){/* Login tetap dapat berjalan tanpa penyimpanan sesi */}
  const acc=ACCOUNTS[role];
  if(!acc.tabs.includes(V))V=homeTab();
  try{
@@ -1339,7 +1339,7 @@ async function doLogin(){
   return true;
  }catch(e){
   currentUser=null;currentPicId=null;currentUsername=null;
-  try{sessionStorage.removeItem('wh_session_v1')}catch(ignore){}
+  try{localStorage.removeItem('wh_session_v1')}catch(ignore){}
   $('#loginOverlay').style.display='flex';
   if(err){err.textContent='Login diterima, tetapi dashboard gagal dibuka: '+String(e?.message||e);err.style.display='block'}
   console.error('MIMS login/render error:',e);
@@ -1416,7 +1416,7 @@ async function saveChangePw(){
 function doLogout(){
  currentUser=null;currentPicId=null;currentUsername=null;picPwShown=new Set();closeChangePw();closeItemDlg();
  authUi();try{window.mimsPresenceSync&&window.mimsPresenceSync()}catch(e){}
- try{sessionStorage.removeItem('wh_session_v1')}catch(e){}
+ try{localStorage.removeItem('wh_session_v1')}catch(e){}
  $('#loginOverlay').style.display='flex';
  $('#loginUser').value='';
  $('#loginPass').value='';
@@ -1425,7 +1425,7 @@ function doLogout(){
 /** Saat boot: bila ada sesi tersimpan yang valid, lewati login; jika tidak tampilkan overlay. */
 function checkSession(){
  try{
-  const saved=sessionStorage.getItem('wh_session_v1');
+  const saved=localStorage.getItem('wh_session_v1');
   if(saved&&Object.hasOwn(ACCOUNTS,saved)){
    currentUser=saved;currentPicId=null;currentUsername=saved;
    $('#loginOverlay').style.display='none';
