@@ -1,0 +1,202 @@
+/* ======================================================================
+   CSS - DAFTAR ISI (urutan aturan MENENTUKAN hasil karena aturan yang
+   di bawah menimpa yang di atas; jangan memindahkan blok tanpa menguji)
+     BAGIAN 1  Variabel warna & tema terang/gelap
+     BAGIAN 2  Dasar halaman & layout (sidebar header, area main)
+     BAGIAN 3  Menu sidebar & tombol (.btn)
+     BAGIAN 4  Halaman login
+     BAGIAN 5  Animasi perpindahan tab
+     BAGIAN 6  Komponen umum: judul, kartu, grid, KPI, batang, tabel, lencana, form
+     BAGIAN 7  Komponen halaman: page-head, toolbar inventory, form card, grafik
+     BAGIAN 8  Proses Request: sub-tab, kartu PR, progres, ceklis
+     BAGIAN 9  Dialog / modal (dialog Export laporan)
+     BAGIAN 10 Responsif (layar sempit)
+     BAGIAN 11 Donut Kondisi Stok & Status Request (Dashboard)
+     BAGIAN 12 Penyesuaian jarak baris daftar (.row)
+   ====================================================================== */
+/* BAGIAN 1: VARIABEL WARNA & TEMA TERANG (:root)
+   Ubah warna aplikasi di sini. Nama pendek: bg=latar, sf=permukaan, tx=teks,
+   mt=teks redup, bd=garis, ac=aksen, ok/wa/er=sukses/peringatan/error. */
+:root{
+ --bg:#f3f5f9;--sf:#ffffff;--sf2:#f7f9fb;--tx:#1b2330;--mt:#657085;--bd:#e1e6ee;
+ --ac:#2563eb;--ac2:#e6eefd;--ok:#16a34a;--ok-bg:#eaf5ef;--wa:#d97706;--wa-bg:#fbf3e5;--er:#dc2626;--er-bg:#faeded;
+ --shadow:0 3px 14px rgba(25,45,70,.045);
+ color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)
+}
+/* BAGIAN 1b: TEMA GELAP - menimpa variabel di atas saat atribut data-theme="dark" aktif (lihat bagian JS 04) */
+:root[data-theme="dark"]{
+ --bg:#0e131a;--sf:#171e29;--sf2:#222c3c;--tx:#e8edf5;--mt:#93a0b5;--bd:#2e3b4e;
+ --ac:#5b8def;--ac2:#1d2a44;--ok:#10b981;--ok-bg:#132f26;--wa:#fbbf24;--wa-bg:#332711;--er:#ef4444;--er-bg:#361b1b;
+ --shadow:0 3px 14px rgba(0,0,0,.25);
+ color-scheme:dark
+}
+/* ======================================================================
+   BAGIAN 2: DASAR HALAMAN & LAYOUT
+   body, sidebar (header, .top, .logo, .theme-bar, .wib-badge) dan area konten main.
+   Sidebar tetap di kiri (256px); pada layar sempit berubah di BAGIAN 10.
+   ====================================================================== */
+*{box-sizing:border-box}html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--tx);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+header{position:fixed;inset:0 auto 0 0;width:256px;background:var(--sf);color:var(--tx);border-right:1px solid var(--bd);z-index:10;overflow-y:auto}
+.top{width:100%;height:100%;padding:22px 16px;display:flex;flex-direction:column;align-items:stretch;gap:18px}
+.logo{font-size:17px;font-weight:700;margin:0;padding:0 8px 16px;border-bottom:1px solid var(--bd);color:var(--tx)}
+.logo span{color:var(--ac)}
+.logo .logo-sub{display:block;font-size:12.5px;line-height:1.35;font-weight:600;letter-spacing:.01em;color:var(--mt);margin-top:4px;white-space:normal;overflow-wrap:anywhere}
+.theme-bar{display:flex;flex-direction:column;gap:8px;padding:0 4px}
+.pw-dlg{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:1000;display:flex;align-items:center;justify-content:center;padding:16px}
+.pw-card{background:var(--sf);color:var(--tx);border:1px solid var(--bd);border-radius:14px;padding:22px;width:100%;max-width:380px;display:flex;flex-direction:column;gap:6px;box-shadow:var(--shadow)}
+.pw-card h3{margin:0 0 4px}
+.img-card{max-width:460px}
+.item-img{width:100%;max-height:60vh;object-fit:contain;border-radius:10px;border:1px solid var(--bd);background:var(--sf2)}
+.item-img-empty{padding:42px 12px;text-align:center;border:1px dashed var(--bd);border-radius:10px;color:var(--mt);background:var(--sf2)}
+.lnk{background:none;border:0;padding:0;font:inherit;font-weight:700;color:var(--ac);cursor:pointer;text-align:left;text-decoration:underline;text-underline-offset:2px}
+.pw-err{display:none;font-size:12px;color:var(--er);background:var(--er-bg);border:1px solid var(--er);border-radius:8px;padding:8px 10px;margin-top:6px}
+.online-panel{margin-top:auto;flex-shrink:0;border:1px solid var(--bd);border-radius:8px;background:var(--sf2);overflow:hidden}
+.online-panel table{width:100%;border-collapse:collapse;font-size:12px}
+.online-panel th{text-align:left;padding:7px 10px;font-size:11px;color:var(--mt);border-bottom:1px solid var(--bd);font-weight:600}
+.online-panel td{padding:5px 10px;word-break:break-all}
+.online-panel tbody{display:block;max-height:150px;overflow-y:auto}
+.online-panel thead,.online-panel tbody tr{display:table;width:100%;table-layout:fixed}
+.on-dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:#22c55e;box-shadow:0 0 0 2px rgba(34,197,94,.25);margin-right:8px;vertical-align:middle}
+.wib-badge{font-size:11px;color:var(--mt);background:var(--sf2);border:1px solid var(--bd);border-radius:8px;padding:6px 10px;display:flex;align-items:center;justify-content:space-between}
+/* ======================================================================
+   BAGIAN 3: MENU SIDEBAR & TOMBOL
+   nav (menu), .btn dan variannya: .p (utama), .d (bahaya), .ok (sukses), .s (kecil).
+   Elemen ini diisi renderNav() di JavaScript bagian 09.
+   ====================================================================== */
+nav{display:flex;flex-direction:column;gap:6px;flex-wrap:nowrap}
+nav button,.btn{border:1px solid var(--bd);background:var(--sf2);color:var(--tx);padding:8px 13px;border-radius:8px;cursor:pointer;font:inherit;font-weight:500;transition:background .15s,border-color .15s,filter .15s}
+nav button{width:100%;display:flex;align-items:center;text-align:left;min-height:40px;padding:9px 12px;background:var(--sf);font-weight:400}
+nav button:hover,.btn:hover{background:var(--ac2)}
+nav button.on,.btn.p,.btn.p:hover{background:var(--ac);border-color:var(--ac);color:#fff;font-weight:600}
+.btn.d,.btn.d:hover{background:var(--er);border-color:var(--er);color:#fff;font-weight:600}
+.btn.ok,.btn.ok:hover{background:var(--ok);border-color:var(--ok);color:#fff;font-weight:600}
+.btn.p:hover,.btn.d:hover,.btn.ok:hover{filter:brightness(1.1)}
+.btn.s{padding:4px 9px;font-size:12px;min-height:28px}
+main{max-width:none;margin:0 0 0 256px;padding:30px clamp(18px,3vw,42px) 48px;min-height:100vh}
+
+/* ======================================================================
+   BAGIAN 4: HALAMAN LOGIN
+   #loginOverlay, .login-card, .role-hint (markup ada di body, logika di JS bagian 08).
+   ====================================================================== */
+/* Halaman Login Overlay */
+#loginOverlay{position:fixed;inset:0;background:var(--bg);z-index:999;display:flex;align-items:center;justify-content:center;padding:20px}
+.login-card{background:var(--sf);border:1px solid var(--bd);border-radius:14px;padding:32px;width:100%;max-width:400px;box-shadow:var(--shadow)}
+.login-card h2{margin-top:0;font-size:21px;text-align:center}
+.login-card p{font-size:12px;color:var(--mt);text-align:center;margin-bottom:20px}
+.role-hint{background:var(--sf2);border:1px solid var(--bd);border-radius:8px;padding:12px;font-size:12px;margin-top:20px;color:var(--mt)}
+.role-hint b{color:var(--tx)}
+
+/* ======================================================================
+   BAGIAN 5: ANIMASI
+   .tab-content memakai fadeIn setiap render() mengganti isi #app.
+   ====================================================================== */
+/* Efek Animasi Fade In & Fade Out Tab */
+@keyframes fadeIn{
+ from{opacity:0;transform:translateY(5px)}
+ to{opacity:1;transform:translateY(0)}
+}
+.tab-content{
+ animation: fadeIn .25s ease-out forwards;
+}
+
+/* ======================================================================
+   BAGIAN 6: KOMPONEN UMUM
+   h2/h3, .card, .grid (.k = kartu KPI, .two = dua kolom), .kp (kartu ringkasan Dashboard),
+   .br (batang horizontal), .tw + table (tabel), .b (lencana status: ok/wa/er),
+   .tb (toolbar), input/select/label, .fm (grid form), .row (baris daftar), #toast.
+   ====================================================================== */
+h2{margin:0 0 12px;font:700 19px/1.3 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--tx)}
+h3{margin:0 0 10px;font:600 14px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--tx)}
+.grid{display:grid;gap:14px}.k{grid-template-columns:repeat(auto-fit,minmax(165px,1fr))}.two{grid-template-columns:repeat(auto-fit,minmax(310px,1fr));margin-top:14px}
+.card{background:var(--sf);border:1px solid var(--bd);border-radius:12px;padding:16px;box-shadow:var(--shadow)}
+.kp{cursor:pointer;transition:transform .12s,border-color .15s}.kp:hover{border-color:var(--ac);transform:translateY(-2px)}
+.kp .l{color:var(--mt);font-size:12px}.kp .v{font-size:23px;font-weight:700;margin:6px 0 3px;color:var(--tx)}.kp .s{font-size:12px;color:var(--mt)}
+.br{display:grid;grid-template-columns:minmax(90px,120px) 1fr 76px;gap:10px;align-items:center;margin:9px 0;font-size:12px}
+.br i{background:var(--ac2);border-radius:5px;height:10px;display:block;overflow:hidden}.br b{display:block;height:100%;background:var(--ac);border-radius:5px}
+.br em{font-style:normal;text-align:right;color:var(--mt)}
+.lg{font-size:12px;color:var(--mt);margin-bottom:4px}.lg i{display:inline-block;width:10px;height:10px;border-radius:3px;margin:0 4px 0 8px}
+.tw{overflow-x:auto;border-radius:11px}table{width:100%;border-collapse:separate;border-spacing:0;font-size:13px;min-width:760px}
+th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--bd);white-space:nowrap;color:var(--tx)}
+th{position:sticky;top:0;background:var(--sf2);color:var(--mt);font-weight:600;font-size:12px;z-index:1}
+tbody tr{background:var(--sf)}tbody tr:hover{background:var(--sf2)}tbody tr:last-child td{border-bottom:0}
+td small{color:var(--mt);display:block;font-size:11px;margin-top:2px}.r{text-align:right}.c{text-align:center}
+.b{padding:3px 9px;border-radius:99px;font-size:11px;font-weight:600;background:var(--ac2);color:var(--tx)}
+.b.ok{color:var(--ok);background:var(--ok-bg)}.b.wa{color:var(--wa);background:var(--wa-bg)}.b.er{color:var(--er);background:var(--er-bg)}
+.tb{display:flex;gap:10px;flex-wrap:wrap;margin:0 0 14px;align-items:center}
+input,select{font:inherit;color:var(--tx);background:var(--bg);border:1px solid var(--bd);border-radius:8px;padding:8px 11px;width:100%;outline:none}
+input:focus,select:focus{border-color:var(--ac)}
+input[readonly]{background:var(--sf2);color:var(--mt);cursor:default}
+input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+input[type=number]{-moz-appearance:textfield}
+.tb input,.tb select{width:auto;flex:1;min-width:145px}
+label{font-size:12px;color:var(--mt);display:block;margin-bottom:5px}
+.fm{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.fm>div{min-width:0}
+.req-grid{display:grid;grid-template-columns:2.4fr 1fr 1.1fr .9fr auto;gap:12px;align-items:end}
+.mt{color:var(--mt)}.row{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:9px 0;border-bottom:1px solid var(--bd);font-size:13px}.row:last-child{border:0}
+#toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--tx);color:var(--bg);padding:9px 16px;border-radius:9px;opacity:0;transition:.25s;pointer-events:none;z-index:1000;box-shadow:0 8px 28px rgba(0,0,0,.22)}
+#toast.on{opacity:1}
+/* ======================================================================
+   BAGIAN 7: KOMPONEN HALAMAN
+   .page-head (judul halaman), toolbar & ringkasan Daftar Suku Cadang, .form-card,
+   .chart-toolbar (grafik Dashboard), .act-group (tombol aksi tabel), .nav-badge (lencana angka menu).
+   ====================================================================== */
+.page-head{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;margin-bottom:18px;flex-wrap:wrap}
+.page-head h2{margin:0 0 4px}.page-subtitle{font-size:13px;color:var(--mt);margin:0}
+.page-actions{display:flex;gap:8px;flex-wrap:wrap}
+.inventory-toolbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
+.inventory-toolbar .search-wrap{flex:2 1 250px}.inventory-toolbar select{flex:1 1 145px}
+.inventory-summary{font-size:12px;color:var(--mt);margin:0 0 10px}
+.table-card{padding:0;overflow:hidden}.table-card .table-meta{padding:12px 16px;border-top:1px solid var(--bd);font-size:12px;color:var(--mt)}
+.form-card{max-width:920px}.form-actions{display:flex;gap:9px;margin-top:20px;padding-top:16px;border-top:1px solid var(--bd)}
+.form-section-title{grid-column:1/-1;font-size:12px;color:var(--mt);font-weight:600;padding-bottom:6px;border-bottom:1px solid var(--bd);margin-top:4px}
+.chart-toolbar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:2px 0 10px}.chart-period{display:flex;gap:6px;flex-wrap:wrap}.chart-period .btn{min-height:30px;padding:5px 10px}.chart-summary{display:flex;gap:18px;flex-wrap:wrap;font-size:12px;color:var(--mt);margin:8px 0 12px}.chart-summary b{color:var(--tx);margin-left:4px}.chart-area{height:176px;display:flex;align-items:stretch;gap:8px;padding:8px 2px 0;border-bottom:1px solid var(--bd);overflow:hidden}.chart-col{flex:1;min-width:0;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:5px;text-align:center;color:var(--mt);font-size:10px}.chart-bars{height:132px;width:100%;display:flex;align-items:flex-end;justify-content:center;gap:3px}.chart-bars span{display:block;width:min(42%,18px);min-height:2px;border-radius:4px 4px 0 0}.chart-col small{font-size:10px;white-space:nowrap}.chart-col .chart-sub{font-size:9px;color:var(--mt)}.chart-area.hourly{gap:4px}.chart-area.hourly .chart-col{gap:4px}.chart-area.hourly .chart-bars{gap:2px}.chart-area.hourly .chart-bars span{width:42%;border-radius:3px 3px 0 0}.chart-note{font-size:11px;color:var(--wa);margin:9px 0 0}
+.act-group{display:flex;gap:4px;flex-wrap:nowrap}
+.nav-badge{margin-left:auto;background:var(--er);color:#fff;font-size:11px;font-weight:700;padding:1px 7px;border-radius:99px}
+.nav-badge.wa{background:var(--wa)}
+/* ======================================================================
+   BAGIAN 8: PROSES REQUEST
+   .sub-tabs, .pr-card/.pr-head/.pr-body (Form PR accordion), .pr-prog (progres), .chk-wrap (ceklis penerimaan), tr.done-row.
+   ====================================================================== */
+.sub-tabs{display:flex;gap:8px;margin-bottom:16px;border-bottom:1px solid var(--bd);padding-bottom:12px;flex-wrap:wrap}
+.pr-card{padding:0;overflow:hidden;margin-bottom:12px;transition:border-color .15s}
+.pr-card.open{border-color:var(--ac)}
+.pr-head{padding:14px 18px;display:flex;justify-content:space-between;align-items:center;gap:12px;cursor:pointer;user-select:none;background:var(--sf);transition:background .15s;flex-wrap:wrap}
+.pr-head:hover{background:var(--sf2)}
+.pr-body{border-top:1px solid var(--bd);background:var(--bg);padding:14px 18px}
+.pr-prog{width:110px;height:8px;background:var(--ac2);border-radius:99px;overflow:hidden;display:inline-block;vertical-align:middle;margin-right:8px}
+.pr-prog>i{display:block;height:100%;background:var(--ok);transition:width .25s ease}
+.chk-wrap{display:inline-flex;align-items:center;gap:8px;cursor:pointer;font-weight:600;font-size:12px;user-select:none}
+.chk-wrap input[type=checkbox]{width:18px;height:18px;cursor:pointer;accent-color:var(--ok);margin:0}
+tr.done-row td{opacity:.65;background:var(--sf2)}
+/* ======================================================================
+   BAGIAN 9: DIALOG / MODAL
+   .modal-bg, .modal-card, .chip-row, .date-row, .modal-actions - dipakai dialog Export laporan (openExportDialog).
+   ====================================================================== */
+.modal-bg{position:fixed;inset:0;background:rgba(10,16,26,.55);z-index:500;display:flex;align-items:center;justify-content:center;padding:20px}
+.modal-card{background:var(--sf);color:var(--tx);border:1px solid var(--bd);border-radius:14px;padding:22px;width:100%;max-width:500px;box-shadow:0 18px 50px rgba(0,0,0,.35);max-height:100%;overflow-y:auto}
+.modal-card h3{font-size:16px;margin:0 0 4px}
+.chip-row{display:flex;gap:6px;flex-wrap:wrap;margin:14px 0 12px}
+.date-row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.modal-actions{display:flex;gap:9px;justify-content:flex-end;margin-top:18px;padding-top:14px;border-top:1px solid var(--bd);flex-wrap:wrap}
+@media(max-width:680px){.date-row{grid-template-columns:1fr}}
+
+/* ======================================================================
+   BAGIAN 10: RESPONSIF
+   Aturan untuk layar <= 900px dan <= 680px (sidebar menjadi bar atas, grid menjadi satu kolom).
+   ====================================================================== */
+@media(max-width:900px){header{width:220px}.top{padding:18px 12px}main{margin-left:220px;padding:24px 18px}.req-grid{grid-template-columns:1fr 1fr}}
+@media(max-width:680px){header{position:sticky;inset:auto;width:100%;height:auto;overflow:visible;border-right:0;border-bottom:1px solid var(--bd)}.top{height:auto;padding:12px 14px;gap:10px}.logo{font-size:16px;padding:0 4px 8px}.logo .logo-sub{font-size:12px}.logo .logo-sub br{display:none}.theme-bar{flex-direction:row;align-items:center;justify-content:space-between}nav{flex-direction:row;overflow-x:auto;padding-bottom:3px;gap:5px}nav button{width:auto;white-space:nowrap;min-height:36px;padding:6px 10px;font-size:12px}main{margin:0;padding:20px 14px 36px}h2{font-size:18px}.fm,.req-grid{grid-template-columns:1fr}.two{grid-template-columns:1fr}.card{padding:14px}.k{grid-template-columns:repeat(2,minmax(0,1fr))}}
+/* ======================================================================
+   BAGIAN 11: DONUT KONDISI STOK & STATUS REQUEST
+   Dipakai dashboardStatusChartsHtml() (JS bagian 10): .status-donut (SVG), .status-donut-hole (angka Total),
+   .status-legend (legenda). Dibuat dengan SVG stroke-dasharray, bukan conic-gradient.
+   ====================================================================== */
+.status-chart-grid{margin-top:14px}.status-donut-wrap{display:flex;align-items:center;gap:24px;min-height:160px;flex-wrap:wrap}.status-donut{width:150px;height:150px;flex:0 0 150px;display:block;transform:rotate(-90deg)}.status-donut circle{fill:none;stroke-width:7;transition:stroke-width .15s}.status-donut .seg:hover{stroke-width:8.5;cursor:pointer}.status-donut .track{stroke:var(--bd)}.status-donut-box{position:relative;width:150px;height:150px;flex:0 0 150px}.status-donut-hole{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;pointer-events:none}.status-donut-hole b{font-size:24px;line-height:1.1;color:var(--tx)}.status-donut-hole small{font-size:11px;color:var(--mt)}.status-legend{display:grid;gap:10px;flex:1;min-width:150px}.status-legend>div{display:grid;grid-template-columns:10px 1fr auto auto;gap:8px;align-items:center;font-size:13px}.status-legend i{width:10px;height:10px;border-radius:50%}.status-legend b{font-variant-numeric:tabular-nums}.status-legend em{font-style:normal;font-size:11px;color:var(--mt);min-width:38px;text-align:right;font-variant-numeric:tabular-nums}
+/* ======================================================================
+   BAGIAN 12: PENYESUAIAN JARAK BARIS DAFTAR
+   Menimpa .row pada BAGIAN 6 (jarak lebih lega, keterangan turun ke baris sendiri).
+   HARUS tetap di bawah BAGIAN 6 agar menang dalam cascade.
+   ====================================================================== */
+.row{padding:12px 0;gap:8px 14px;flex-wrap:wrap}.row>span:first-child{flex:1 1 220px;min-width:0;line-height:1.45}.row>span:last-child{flex-shrink:0}.row small{display:block;margin-top:4px;font-size:12px;line-height:1.5;color:var(--mt)}.row .btn.s{margin-left:4px}
