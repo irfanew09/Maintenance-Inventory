@@ -65,6 +65,8 @@ header{position:fixed;inset:0 auto 0 0;width:256px;background:var(--sf);color:va
    Elemen ini diisi renderNav() di JavaScript bagian 09.
    ====================================================================== */
 nav{display:flex;flex-direction:column;gap:6px;flex-wrap:nowrap}
+.nav-toggle,.nav-dropdown{display:none}
+.nav-desktop{display:flex;flex-direction:column;gap:6px}
 nav button,.btn{border:1px solid var(--bd);background:var(--sf2);color:var(--tx);padding:8px 13px;border-radius:8px;cursor:pointer;font:inherit;font-weight:500;transition:background .15s,border-color .15s,filter .15s}
 nav button{width:100%;display:flex;align-items:center;text-align:left;min-height:40px;padding:9px 12px;background:var(--sf);font-weight:400}
 nav button:hover,.btn:hover{background:var(--ac2)}
@@ -126,6 +128,29 @@ td small{color:var(--mt);display:block;font-size:11px;margin-top:2px}.r{text-ali
 .tb{display:flex;gap:10px;flex-wrap:wrap;margin:0 0 14px;align-items:center}
 input,select{font:inherit;color:var(--tx);background:var(--bg);border:1px solid var(--bd);border-radius:8px;padding:8px 11px;width:100%;outline:none}
 input:focus,select:focus{border-color:var(--ac)}
+.fancy-select{position:relative;display:block;width:100%;min-width:0}
+.fancy-select-native{position:absolute!important;width:1px!important;height:1px!important;padding:0!important;border:0!important;opacity:0!important;overflow:hidden!important;pointer-events:none!important;clip-path:inset(50%)!important}
+.fancy-select-trigger{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-height:38px;padding:8px 11px;border:1px solid var(--bd);border-radius:8px;background:var(--bg);color:var(--tx);font:inherit;text-align:left;cursor:pointer}
+.fancy-select-trigger:hover{border-color:var(--ac)}
+.fancy-select-trigger:focus-visible{outline:2px solid var(--ac);outline-offset:1px}
+.fancy-select-trigger:disabled{opacity:.6;cursor:not-allowed}
+.fancy-select-value{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fancy-select-chevron{flex-shrink:0;line-height:1;transition:transform .2s ease}
+.fancy-select.is-open .fancy-select-chevron{transform:rotate(180deg)}
+.fancy-autocomplete{position:relative;display:inline-block;max-width:100%;min-width:0;vertical-align:middle}
+.fancy-select-menu,.fancy-suggestion-menu{position:absolute;top:calc(100% + 4px);left:0;z-index:1400;max-height:0;overflow:hidden;padding:0;border:1px solid var(--bd);border-radius:10px;background:var(--sf);color:var(--tx);box-shadow:0 12px 32px rgba(0,0,0,.24);opacity:0;visibility:hidden;pointer-events:none;transform:translateY(-7px);transform-origin:top;transition:max-height .24s ease,padding .24s ease,opacity .18s ease,transform .2s ease,visibility 0s linear .24s}
+.fancy-select.is-open .fancy-select-menu,.fancy-autocomplete.is-open .fancy-suggestion-menu{max-height:320px;max-height:min(50vh,320px);overflow-y:auto;padding:4px;opacity:1;visibility:visible;pointer-events:auto;transform:translateY(0);transition:max-height .24s ease,padding .24s ease,opacity .18s ease,transform .2s ease,visibility 0s}
+.fancy-select.align-right .fancy-select-menu,.fancy-autocomplete.align-right .fancy-suggestion-menu{left:auto;right:0}
+.fancy-select.opens-up .fancy-select-menu,.fancy-autocomplete.opens-up .fancy-suggestion-menu{top:auto;bottom:calc(100% + 4px);transform:translateY(7px);transform-origin:bottom}
+.fancy-select.opens-up.is-open .fancy-select-menu,.fancy-autocomplete.opens-up.is-open .fancy-suggestion-menu{transform:translateY(0)}
+.fancy-select-option,.fancy-suggestion-option{display:block;width:100%;min-height:38px;padding:8px 10px;border:0;border-radius:7px;background:transparent;color:var(--tx);font:inherit;text-align:left;white-space:normal;cursor:pointer}
+.fancy-select-option:hover,.fancy-select-option[aria-selected="true"],.fancy-suggestion-option:hover{background:var(--ac2)}
+.fancy-select-option:disabled{color:var(--mt);cursor:not-allowed}
+.fancy-suggestion-option small{display:block;margin-top:3px;color:var(--mt);font-size:11px;line-height:1.35;white-space:normal}
+.req-suggestion-menu{position:fixed;z-index:1500;max-height:0;overflow-y:auto;padding:0;border:1px solid var(--bd);border-radius:10px;background:var(--sf);color:var(--tx);box-shadow:0 12px 32px rgba(0,0,0,.35);opacity:0;visibility:hidden;pointer-events:none;transform:translateY(-7px);transform-origin:top;transition:max-height .24s ease,padding .24s ease,opacity .18s ease,transform .2s ease,visibility 0s linear .24s}
+.req-suggestion-menu.is-open{max-height:min(60vh,420px);padding:4px;opacity:1;visibility:visible;pointer-events:auto;transform:translateY(0);transition:max-height .24s ease,padding .24s ease,opacity .18s ease,transform .2s ease,visibility 0s}
+.tb .fancy-select,.tb .fancy-autocomplete{width:auto;flex:1;min-width:145px}
+.inventory-toolbar .fancy-select{flex:1 1 145px}
 input[readonly]{background:var(--sf2);color:var(--mt);cursor:default}
 input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
 input[type=number]{-moz-appearance:textfield}
@@ -184,10 +209,11 @@ tr.done-row td{opacity:.65;background:var(--sf2)}
 
 /* ======================================================================
    BAGIAN 10: RESPONSIF
-   Aturan untuk layar <= 900px dan <= 680px (sidebar menjadi bar atas, grid menjadi satu kolom).
+   Aturan untuk layar <= 900px dan <= 680px (sidebar menjadi bar atas, navigasi menjadi dropdown di ponsel).
    ====================================================================== */
 @media(max-width:900px){header{width:220px}.top{padding:18px 12px}main{margin-left:220px;padding:24px 18px}.req-grid{grid-template-columns:1fr 1fr}}
-@media(max-width:680px){header{position:sticky;inset:auto;width:100%;height:auto;overflow:visible;border-right:0;border-bottom:1px solid var(--bd)}.top{height:auto;padding:12px 14px;gap:10px}.logo{font-size:16px;padding:0 4px 8px}.logo .logo-sub{font-size:12px}.logo .logo-sub br{display:none}.theme-bar{flex-direction:row;align-items:center;justify-content:space-between}nav{flex-direction:row;overflow-x:auto;padding-bottom:3px;gap:5px}nav button{width:auto;white-space:nowrap;min-height:36px;padding:6px 10px;font-size:12px}main{margin:0;padding:20px 14px 36px}h2{font-size:18px}.fm,.req-grid{grid-template-columns:1fr}.two{grid-template-columns:1fr}.card{padding:14px}.k{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:680px){header{position:sticky;inset:auto;width:100%;height:auto;overflow:visible;border-right:0;border-bottom:1px solid var(--bd)}.top{height:auto;padding:12px 14px;gap:10px}.logo{font-size:16px;padding:0 4px 8px}.logo .logo-sub{font-size:12px}.logo .logo-sub br{display:none}.theme-bar{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:stretch;gap:8px}.theme-bar>*{min-width:0}#currentUserBadge,#fbStatus{overflow-wrap:anywhere}nav{display:block}nav>.nav-toggle{display:flex;justify-content:space-between;align-items:center;width:100%;min-height:42px;font-weight:600}.nav-toggle-chevron{font-size:20px;line-height:1;transition:transform .22s ease}#nav.mobile-open .nav-toggle-chevron{transform:rotate(180deg)}nav>.nav-dropdown{display:grid;gap:5px;max-height:0;margin-top:0;overflow:hidden;opacity:0;visibility:hidden;pointer-events:none;transform:translateY(-7px);transition:max-height .26s ease,margin-top .26s ease,opacity .18s ease,transform .22s ease,visibility 0s linear .26s}#nav.mobile-open>.nav-dropdown{max-height:65vh;margin-top:8px;overflow-y:auto;opacity:1;visibility:visible;pointer-events:auto;transform:translateY(0);transition:max-height .26s ease,margin-top .26s ease,opacity .18s ease,transform .22s ease,visibility 0s}nav>.nav-desktop{display:none}main{margin:0;padding:20px 14px 36px}h2{font-size:18px}.fm,.req-grid{grid-template-columns:1fr}.two{grid-template-columns:1fr}.card{padding:14px}.k{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(prefers-reduced-motion:reduce){.nav-toggle-chevron,#nav .nav-dropdown,.fancy-select-chevron,.fancy-select-menu,.fancy-suggestion-menu,.req-suggestion-menu{transition:none!important}}
 /* ======================================================================
    BAGIAN 11: DONUT KONDISI STOK & STATUS REQUEST
    Dipakai dashboardStatusChartsHtml() (JS bagian 10): .status-donut (SVG), .status-donut-hole (angka Total),

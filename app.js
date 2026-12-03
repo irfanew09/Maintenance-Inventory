@@ -779,18 +779,51 @@ if(loginForm){
    Tombol cepat: quickTx/quickReq mengisi preItem/preReqItem lalu go(); go() menerapkan isian awal itu.
    ========================================================================== */
 
-/** Menggambar menu sidebar sesuai peran, lencana jumlah draft request (merah) & form berjalan (kuning), dan menandai menu aktif. */
+/** Menggambar menu sesuai peran; pada ponsel memakai dropdown. Menampilkan lencana request dan menandai menu aktif. */
 function renderNav(){
  if(!currentUser)return;
  const allowedTabs=ACCOUNTS[currentUser].tabs;
  const reqCount=(S.reqs||[]).length;
  const procCount=(S.reqForms||[]).length;
- $('#nav').innerHTML=TABS.filter(t=>allowedTabs.includes(t[0])).map(t=>{
+ const tabs=TABS.filter(t=>allowedTabs.includes(t[0]));
+ const selectedTab=V==='master'||V==='pic'?'masters':V;
+ const selected=tabs.find(t=>t[0]===selectedTab)||tabs[0];
+ const selectedCount=selected[0]==='req'?reqCount:selected[0]==='proc'?procCount:0;
+ const renderButtons=handler=>tabs.map(t=>{
   let badgeHtml='';
   if(t[0]==='req'&&reqCount>0)badgeHtml=`<span class="nav-badge">${reqCount}</span>`;
   if(t[0]==='proc'&&procCount>0)badgeHtml=`<span class="nav-badge wa">${procCount}</span>`;
-  const active=(t[0]===V||t[0]==='masters'&&(V==='master'||V==='pic'))?'on':'';return `<button class="${active}" onclick="go('${t[0]}')"><span>${t[1]}</span>${badgeHtml}</button>`;
+  const active=(t[0]===V||t[0]==='masters'&&(V==='master'||V==='pic'))?'on':'';
+  return `<button class="${active}" onclick="${handler}('${t[0]}')"><span>${t[1]}</span>${badgeHtml}</button>`;
  }).join('');
+ const mobileButtons=renderButtons('goMobile');
+ const desktopButtons=renderButtons('go');
+ const nav=$('#nav');
+ nav.classList.remove('mobile-open','mobile-closing');
+ $('#nav').innerHTML=`<button type="button" class="nav-toggle" aria-controls="mobileNavDropdown" aria-expanded="false" onclick="toggleMobileNav()"><span>${esc(selected[1])}${selectedCount?` (${selectedCount})`:''}</span><span class="nav-toggle-chevron" aria-hidden="true">⌄</span></button><div class="nav-dropdown" id="mobileNavDropdown">${mobileButtons}</div><div class="nav-desktop">${desktopButtons}</div>`;
+}
+
+/** Membuka atau menutup daftar navigasi pada layar ponsel. */
+function toggleMobileNav(){
+ const nav=$('#nav');
+ if(!nav)return;
+ const open=nav.classList.toggle('mobile-open');
+ if(open)nav.classList.remove('mobile-closing');
+ const toggle=nav.querySelector('.nav-toggle');
+ if(toggle)toggle.setAttribute('aria-expanded',String(open));
+}
+
+/** Menutup dropdown dengan animasi sebelum membuka halaman yang dipilih. */
+function goMobile(v){
+ const nav=$('#nav');
+ if(!nav||!nav.classList.contains('mobile-open'))return go(v);
+ if(nav.classList.contains('mobile-closing'))return;
+ nav.classList.remove('mobile-open');
+ nav.classList.add('mobile-closing');
+ const toggle=nav.querySelector('.nav-toggle');
+ if(toggle)toggle.setAttribute('aria-expanded','false');
+ const delay=window.matchMedia('(prefers-reduced-motion: reduce)').matches?0:260;
+ setTimeout(()=>go(v),delay);
 }
 
 /**
@@ -875,6 +908,256 @@ function render(){
  
  if(V==='list')drawTable();
  updateClock();
+}
+
+const nativeSelectValueDescriptor=Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value');
+let fancyControlSequence=0,fancyControlsObserver=null;
+
+function fancyMenuPosition(wrapper,menu,anchor){
+ const rect=anchor.getBoundingClientRect();
+ const width=Math.min(Math.max(rect.width,Math.min(220,innerWidth-24)),innerWidth-24);
+ menu.style.width=width+'px';
+ wrapper.classList.toggle('align-right',rect.left+width>innerWidth-12);
+ const maxHeight=Math.min(320,innerHeight*.5);
+ const below=innerHeight-rect.bottom;
+ const desired=Math.min(menu.scrollHeight||220,maxHeight);
+ wrapper.classList.toggle('opens-up',below<desired&&rect.top>below);
+}
+
+function fancyControlClose(wrapper,focusTrigger){
+ if(!wrapper)return;
+ wrapper.classList.remove('is-open','opens-up','align-right');
+ const trigger=wrapper.querySelector('.fancy-select-trigger');
+ if(trigger){
+  trigger.setAttribute('aria-expanded','false');
+  if(focusTrigger)trigger.focus();
+ }
+ const input=wrapper.querySelector('.fancy-autocomplete-input');
+ if(input)input.setAttribute('aria-expanded','false');
+}
+
+function fancyControlOpen(wrapper){
+ document.querySelectorAll('.fancy-select.is-open,.fancy-autocomplete.is-open').forEach(el=>{
+  if(el!==wrapper)fancyControlClose(el,false);
+ });
+ const menu=wrapper.querySelector('.fancy-select-menu,.fancy-suggestion-menu');
+ const anchor=wrapper.querySelector('.fancy-select-trigger,.fancy-autocomplete-input');
+ if(!menu||!anchor)return;
+ fancyMenuPosition(wrapper,menu,anchor);
+ wrapper.classList.add('is-open');
+ const trigger=wrapper.querySelector('.fancy-select-trigger,.fancy-autocomplete-input');
+ if(trigger)trigger.setAttribute('aria-expanded','true');
+}
+
+function syncFancySelect(wrapper){
+ const select=wrapper.querySelector('select');
+ const value=wrapper.querySelector('.fancy-select-value');
+ const trigger=wrapper.querySelector('.fancy-select-trigger');
+ const optionButtons=wrapper.querySelectorAll('.fancy-select-option');
+ if(!select||!value||!trigger)return;
+ const selected=select.options[select.selectedIndex];
+ value.textContent=selected?selected.textContent.trim():'Pilih opsi';
+ trigger.disabled=select.disabled;
+ optionButtons.forEach((button,index)=>button.setAttribute('aria-selected',String(index===select.selectedIndex)));
+}
+
+function enhanceFancySelect(select){
+ if(select.dataset.fancySelect==='1'||!select.parentNode)return;
+ const wrapper=document.createElement('div');
+ wrapper.className='fancy-select';
+ if(select.hasAttribute('style'))wrapper.setAttribute('style',select.getAttribute('style'));
+ const trigger=document.createElement('button');
+ const menu=document.createElement('div');
+ const sequence=++fancyControlSequence;
+ trigger.type='button';
+ trigger.id='fancy-select-trigger-'+sequence;
+ trigger.className='fancy-select-trigger';
+ trigger.setAttribute('aria-haspopup','listbox');
+ trigger.setAttribute('aria-expanded','false');
+ trigger.setAttribute('aria-controls','fancy-select-menu-'+sequence);
+ const linkedLabel=select.closest('label')||Array.from(document.querySelectorAll('label[for]')).find(label=>label.htmlFor===select.id);
+ const labelText=linkedLabel?linkedLabel.textContent.trim():'';
+ trigger.setAttribute('aria-label',select.getAttribute('aria-label')||labelText||'Pilih opsi');
+ if(linkedLabel&&linkedLabel.htmlFor===select.id)linkedLabel.htmlFor=trigger.id;
+ const selectedText=document.createElement('span');
+ selectedText.className='fancy-select-value';
+ const chevron=document.createElement('span');
+ chevron.className='fancy-select-chevron';
+ chevron.setAttribute('aria-hidden','true');
+ chevron.textContent='⌄';
+ trigger.append(selectedText,chevron);
+ menu.id='fancy-select-menu-'+sequence;
+ menu.className='fancy-select-menu';
+ menu.setAttribute('role','listbox');
+ Array.from(select.options).forEach((option,index)=>{
+  const item=document.createElement('button');
+  item.type='button';
+  item.className='fancy-select-option';
+  item.setAttribute('role','option');
+  item.setAttribute('aria-selected',String(index===select.selectedIndex));
+  item.dataset.index=String(index);
+  item.textContent=option.textContent.trim();
+  item.disabled=option.disabled;
+  item.addEventListener('click',()=>{
+   select.selectedIndex=index;
+   syncFancySelect(wrapper);
+   fancyControlClose(wrapper,false);
+   select.dispatchEvent(new Event('change',{bubbles:true}));
+   if(trigger.isConnected)trigger.focus();
+  });
+  item.addEventListener('keydown',event=>{
+   const items=Array.from(menu.querySelectorAll('.fancy-select-option:not(:disabled)'));
+   const current=items.indexOf(item);
+   if(event.key==='ArrowDown'||event.key==='ArrowUp'){
+    event.preventDefault();
+    items[(current+(event.key==='ArrowDown'?1:-1)+items.length)%items.length]?.focus();
+   }else if(event.key==='Escape'){
+    event.preventDefault();
+    fancyControlClose(wrapper,true);
+   }
+  });
+  menu.appendChild(item);
+ });
+ select.parentNode.insertBefore(wrapper,select);
+ wrapper.append(select,trigger,menu);
+ select.dataset.fancySelect='1';
+ select.classList.add('fancy-select-native');
+ select.tabIndex=-1;
+ select.setAttribute('aria-hidden','true');
+ if(nativeSelectValueDescriptor&&nativeSelectValueDescriptor.get&&nativeSelectValueDescriptor.set){
+  Object.defineProperty(select,'value',{
+   configurable:true,
+   enumerable:false,
+   get(){return nativeSelectValueDescriptor.get.call(this)},
+   set(value){nativeSelectValueDescriptor.set.call(this,value);syncFancySelect(wrapper)}
+  });
+ }
+ select.addEventListener('change',()=>syncFancySelect(wrapper));
+ trigger.addEventListener('click',()=>wrapper.classList.contains('is-open')?fancyControlClose(wrapper,false):fancyControlOpen(wrapper));
+ trigger.addEventListener('keydown',event=>{
+  if(event.key==='ArrowDown'||event.key==='ArrowUp'){
+   event.preventDefault();
+   fancyControlOpen(wrapper);
+   const active=menu.querySelector(`[data-index="${select.selectedIndex}"]:not(:disabled)`)||menu.querySelector('.fancy-select-option:not(:disabled)');
+   active?.focus();
+  }else if(event.key==='Escape')fancyControlClose(wrapper,false);
+ });
+ syncFancySelect(wrapper);
+}
+
+function closeFancyAutocomplete(wrapper){
+ fancyControlClose(wrapper,false);
+}
+
+function updateFancyAutocomplete(input,wrapper){
+ const list=document.getElementById(input.dataset.fancyList);
+ const menu=wrapper.querySelector('.fancy-suggestion-menu');
+ if(!list||!menu)return;
+ const query=input.value.trim().toLocaleLowerCase();
+ const matches=Array.from(list.options).filter(option=>{
+  const text=(option.value+' '+option.label+' '+option.textContent).toLocaleLowerCase();
+  return !query||text.includes(query);
+ }).slice(0,40);
+ menu.replaceChildren();
+ matches.forEach((option,index)=>{
+  const item=document.createElement('button');
+  item.type='button';
+  item.className='fancy-suggestion-option';
+  item.setAttribute('role','option');
+  item.id=menu.id+'-'+index;
+  item.textContent=option.value;
+  if(option.label&&option.label!==option.value){
+   const detail=document.createElement('small');
+   detail.textContent=option.label;
+   item.appendChild(detail);
+  }
+  item.addEventListener('click',()=>{
+   input.value=option.value;
+   closeFancyAutocomplete(wrapper);
+   input.dispatchEvent(new Event('input',{bubbles:true}));
+   input.dispatchEvent(new Event('change',{bubbles:true}));
+  });
+  menu.appendChild(item);
+ });
+ if(matches.length)fancyControlOpen(wrapper);
+ else closeFancyAutocomplete(wrapper);
+}
+
+function enhanceFancyAutocomplete(input){
+ const listId=input.getAttribute('list');
+ const list=listId&&document.getElementById(listId);
+ if(input.dataset.fancyAutocomplete==='1'||!list||!input.parentNode)return;
+ const parent=input.parentNode;
+ const wrapper=document.createElement('div');
+ wrapper.className='fancy-autocomplete';
+ wrapper.style.width=input.style.width||'100%';
+ if(input.style.minWidth)wrapper.style.minWidth=input.style.minWidth;
+ if(input.style.flex)wrapper.style.flex=input.style.flex;
+ const menu=document.createElement('div');
+ menu.className='fancy-suggestion-menu';
+ menu.id='fancy-suggestion-menu-'+(++fancyControlSequence);
+ menu.setAttribute('role','listbox');
+ parent.insertBefore(wrapper,input);
+ wrapper.append(input,menu);
+ input.dataset.fancyAutocomplete='1';
+ input.dataset.fancyList=listId;
+ input.removeAttribute('list');
+ input.classList.add('fancy-autocomplete-input');
+ input.setAttribute('role','combobox');
+ input.setAttribute('aria-autocomplete','list');
+ input.setAttribute('aria-controls',menu.id);
+ input.setAttribute('aria-expanded','false');
+ list.hidden=true;
+ input.addEventListener('focus',()=>updateFancyAutocomplete(input,wrapper));
+ input.addEventListener('input',()=>updateFancyAutocomplete(input,wrapper));
+ input.addEventListener('blur',()=>setTimeout(()=>{
+  if(!wrapper.contains(document.activeElement))closeFancyAutocomplete(wrapper);
+ },120));
+ input.addEventListener('keydown',event=>{
+  if(event.key==='ArrowDown'){
+   if(!wrapper.classList.contains('is-open'))updateFancyAutocomplete(input,wrapper);
+   const first=menu.querySelector('.fancy-suggestion-option');
+   if(first){event.preventDefault();first.focus()}
+  }else if(event.key==='Escape')closeFancyAutocomplete(wrapper);
+ });
+ menu.addEventListener('pointerdown',event=>event.preventDefault());
+ menu.addEventListener('keydown',event=>{
+  const items=Array.from(menu.querySelectorAll('.fancy-suggestion-option'));
+  const current=items.indexOf(document.activeElement);
+  if(event.key==='ArrowDown'||event.key==='ArrowUp'){
+   event.preventDefault();
+   items[(current+(event.key==='ArrowDown'?1:-1)+items.length)%items.length]?.focus();
+  }else if(event.key==='Escape'){
+   event.preventDefault();
+   closeFancyAutocomplete(wrapper);
+   input.focus();
+  }
+ });
+}
+
+function enhanceFancyControlTree(root){
+ if(!root||root.nodeType!==1)return;
+ if(root.matches('select'))enhanceFancySelect(root);
+ if(root.matches('input[list]'))enhanceFancyAutocomplete(root);
+ root.querySelectorAll('select').forEach(enhanceFancySelect);
+ root.querySelectorAll('input[list]').forEach(enhanceFancyAutocomplete);
+}
+
+function startFancyControls(){
+ const app=document.getElementById('app');
+ if(!app||!document.body||fancyControlsObserver)return;
+ enhanceFancyControlTree(app);
+ fancyControlsObserver=new MutationObserver(records=>{
+  records.forEach(record=>record.addedNodes.forEach(enhanceFancyControlTree));
+ });
+ fancyControlsObserver.observe(document.body,{childList:true,subtree:true});
+ document.addEventListener('pointerdown',event=>{
+  const target=event.target instanceof Element?event.target:null;
+  if(!target)return;
+  if(!target.closest('.fancy-select'))document.querySelectorAll('.fancy-select.is-open').forEach(el=>fancyControlClose(el,false));
+  if(!target.closest('.fancy-autocomplete'))document.querySelectorAll('.fancy-autocomplete.is-open').forEach(closeFancyAutocomplete);
+  if(!target.closest('#r_item,#reqSug'))reqSugClose();
+ });
 }
 
 /* ==========================================================================
@@ -1879,13 +2162,13 @@ function reqSugEl(){
  let el=document.getElementById('reqSug');
  if(!el){
   el=document.createElement('div');el.id='reqSug';el.setAttribute('role','listbox');
-  el.style.cssText='position:fixed;z-index:1500;display:none;max-height:min(60vh,420px);overflow-y:auto;background:var(--sf);color:var(--tx);border:1px solid var(--bd);border-radius:10px;box-shadow:0 12px 32px rgba(0,0,0,.35);padding:4px';
+  el.className='req-suggestion-menu';
   el.addEventListener('mousedown',e=>{e.preventDefault();const r=e.target.closest('[data-i]');if(r)reqSugPick(+r.dataset.i)});
   document.body.appendChild(el);
  }
  return el;
 }
-function reqSugClose(){const el=document.getElementById('reqSug');if(el)el.style.display='none';const i=$('#r_item');if(i)i.setAttribute('aria-expanded','false');reqSugIdx=-1}
+function reqSugClose(){const el=document.getElementById('reqSug');if(el)el.classList.remove('is-open');const i=$('#r_item');if(i)i.setAttribute('aria-expanded','false');reqSugIdx=-1}
 function reqSugOpen(){
  const inp=$('#r_item');if(!inp||V!=='req')return;
  const toks=inp.value.toLowerCase().split(/\s+/).filter(Boolean);
@@ -1905,7 +2188,7 @@ function reqSugOpen(){
  el.style.width=w+'px';el.style.left=Math.max(8,Math.min(r.left,innerWidth-w-8))+'px';
  const below=innerHeight-r.bottom;
  if(below<220&&r.top>below){el.style.top='auto';el.style.bottom=(innerHeight-r.top+4)+'px'}else{el.style.bottom='auto';el.style.top=(r.bottom+4)+'px'}
- el.style.display='block';inp.setAttribute('aria-expanded','true');
+ el.classList.add('is-open');inp.setAttribute('aria-expanded','true');
 }
 function reqSugPick(n){
  const i=reqSugList[n];if(!i)return;
@@ -1914,7 +2197,7 @@ function reqSugPick(n){
 }
 function reqSugKey(e){
  const el=document.getElementById('reqSug');
- if(!el||el.style.display==='none'){if(e.key==='ArrowDown')reqSugOpen();return}
+ if(!el||!el.classList.contains('is-open')){if(e.key==='ArrowDown')reqSugOpen();return}
  if(e.key==='ArrowDown'||e.key==='ArrowUp'){
   e.preventDefault();const n=reqSugList.length;if(!n)return;
   reqSugIdx=(reqSugIdx+(e.key==='ArrowDown'?1:-1)+n)%n;
@@ -3801,6 +4084,7 @@ function abCardHtml(){
    1) tema -> 2) muat data (atau seed contoh) -> 3) siapkan Auto Backup ->
    4) cek sesi login tersimpan -> 5) jika sudah login langsung buka Dashboard. */
 initTheme();
+startFancyControls();
 const loginBtn=document.getElementById('loginSubmit');
 if(loginBtn)loginBtn.disabled=true;   // login baru aktif setelah data selesai dimuat
 load().catch(e=>console.error('[MIMS] Gagal memuat data:',e)).then(()=>{
