@@ -311,7 +311,7 @@ function seed(){
    const it=S.items[(d*3+k*5)%12];
    const ty=(d+k)%2?'out':'in';
    const q=Math.min(ty==='out'?Math.max(1,it.stock):15, 2+((d*3+k*5)%8));
-   S.tx.push({id:uid(),date:ago(d),time:hrs[(d+k)%hrs.length],item:it.id,type:ty,qty:q,pic:pics[(d+k)%pics.length],note:ty==='in'?'Restock PO-0'+(d+1):'Perawatan Mesin Line '+(k+1)});
+   S.tx.push({id:uid(),date:ago(d),time:hrs[(d+k)%hrs.length],item:it.id,sku:it.sku,name:it.name,unit:it.unit,type:ty,qty:q,pic:pics[(d+k)%pics.length],note:ty==='in'?'Restock PO-0'+(d+1):'Perawatan Mesin Line '+(k+1)});
   }
  }
  const c1=S.items[5],c2=S.items[4],c3=S.items[1];
@@ -447,7 +447,7 @@ function flushDataSave(){
   setSaveState(false);
  });
 }
-function save(){
+function save(opts){
  dataVer++;
  if(!saveQueued){
   saveQueued=true;
@@ -456,7 +456,9 @@ function save(){
  }
  qSave();
  try{abSchedule()}catch(e){console.error('[MIMS] Gagal menjadwalkan backup:',e)}
- try{window.mimsFbPush&&window.mimsFbPush()}catch(e){console.error('[MIMS] Firebase:',e)}
+ if(!(opts&&opts.fromRemote)){
+  try{window.mimsFbPush&&window.mimsFbPush()}catch(e){console.error('[MIMS] Firebase:',e)}
+ }
  return true;
 }
 // Update 43: tulis tertunda segera dijalankan saat tab disembunyikan / ditutup agar tidak ada perubahan yang tertinggal.
@@ -510,6 +512,11 @@ const nm=id=>{const i=findById(id);return i?i.name:'(dihapus)'};
 
 /** Satuan barang dari id. */
 const unitOf=id=>{const i=findById(id);return i?i.unit:''};
+
+/** Kode SKU, nama, dan satuan untuk transaksi t (memakai master aktif, atau snapshot pada record transaksi bila master sudah dihapus). */
+const txSku=t=>{const i=t&&findById(t.item);return i?i.sku:(t&&t.sku)||'-'};
+const txName=t=>{const i=t&&findById(t.item);return i?i.name:(t&&t.name)||'(dihapus)'};
+const txUnit=t=>{const i=t&&findById(t.item);return i?i.unit:(t&&t.unit)||''};
 
 /** Nama peran penginput saat ini ("User" | "Supervisor" | "Admin") untuk kolom pic/catatan otomatis. */
 const actor=()=>{const cp=curPic();return cp?cp.name:({user:'User',supervisor:'Supervisor',admin:'Admin'})[currentUser]||'-'};
@@ -596,11 +603,17 @@ const pendBadge=i=>{const q=pendQty(i.id);return q>0?` <span class="b" title="Su
 /** Nomor dokumen PR yang menjadi asal sebuah transaksi masuk ("" bila bukan dari PR). Dipakai agar transaksi dari PR tidak dihapus lewat riwayat. */
 const prLinkOfTx=txId=>{for(const f of [...(S.reqForms||[]),...(S.reqArchive||[])]){if((f.items||[]).some(x=>x.txId===txId||rowParts(x).some(p=>p.txId===txId)))return f.docNo}return''};
 
-/** Menjelaskan di mana barang masih dipakai (draft request / Form PR). Dipakai untuk mencegah penghapusan barang. */
+/** Menjelaskan di mana barang masih dipakai (draft request, Form PR aktif, atau antrean pemeriksaan). Dipakai untuk mencegah penghapusan barang. */
 function itemUsageRef(id){
  if((S.reqs||[]).some(r=>r.itemId===id))return 'daftar draft Request Sparepart';
- const f=(S.reqForms||[]).find(f=>(f.items||[]).some(x=>x.itemId===id&&!x.received));
- return f?'Form '+f.docNo+' (Proses Request)':'';
+ const f=(S.reqForms||[]).find(f=>(f.items||[]).some(x=>x.itemId===id));
+ if(f)return 'Form '+f.docNo+' (Proses Request aktif)';
+ if(typeof TXQ!=='undefined'){
+  if((TXQ.in||[]).some(x=>x.item===id))return 'Daftar Pemeriksaan Barang Masuk';
+  if((TXQ.out||[]).some(x=>x.item===id))return 'Daftar Pemeriksaan Barang Keluar';
+ }
+ if(typeof OPQ!=='undefined'&&(OPQ||[]).some(x=>x.itemId===id))return 'Daftar Pemeriksaan Stock Opname';
+ return '';
 }
 
 /* ==========================================================================
@@ -915,13 +928,30 @@ let fancyControlSequence=0,fancyControlsObserver=null;
 
 function fancyMenuPosition(wrapper,menu,anchor){
  const rect=anchor.getBoundingClientRect();
- const width=Math.min(Math.max(rect.width,Math.min(220,innerWidth-24)),innerWidth-24);
+ const isSug=menu.classList.contains('fancy-suggestion-menu');
+ const minW=Math.min(isSug?300:220,innerWidth-16);
+ const width=Math.min(Math.max(rect.width,minW),innerWidth-16);
  menu.style.width=width+'px';
- wrapper.classList.toggle('align-right',rect.left+width>innerWidth-12);
+ const alignRight=rect.left+width>innerWidth-8;
+ wrapper.classList.toggle('align-right',alignRight);
+ const left=alignRight?Math.max(8,rect.right-width):Math.max(8,Math.min(rect.left,innerWidth-width-8));
+ menu.style.left=left+'px';
+ menu.style.right='auto';
  const maxHeight=Math.min(320,innerHeight*.5);
- const below=innerHeight-rect.bottom;
- const desired=Math.min(menu.scrollHeight||220,maxHeight);
- wrapper.classList.toggle('opens-up',below<desired&&rect.top>below);
+ const below=innerHeight-rect.bottom-8;
+ const above=rect.top-8;
+ const desired=Math.min((menu.scrollHeight||220)+8,maxHeight);
+ const openUp=below<desired&&above>below;
+ wrapper.classList.toggle('opens-up',openUp);
+ const avail=Math.max(110,Math.min(maxHeight,openUp?above:below));
+ menu.style.setProperty('--fancy-max-h',avail+'px');
+ if(openUp){
+  menu.style.top='auto';
+  menu.style.bottom=(innerHeight-rect.top+4)+'px';
+ }else{
+  menu.style.bottom='auto';
+  menu.style.top=(rect.bottom+4)+'px';
+ }
 }
 
 function fancyControlClose(wrapper,focusTrigger){
@@ -1053,10 +1083,11 @@ function updateFancyAutocomplete(input,wrapper){
  const list=document.getElementById(input.dataset.fancyList);
  const menu=wrapper.querySelector('.fancy-suggestion-menu');
  if(!list||!menu)return;
- const query=input.value.trim().toLocaleLowerCase();
+ const toks=input.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
  const matches=Array.from(list.options).filter(option=>{
-  const text=(option.value+' '+option.label+' '+option.textContent).toLocaleLowerCase();
-  return !query||text.includes(query);
+  if(!toks.length)return true;
+  const text=(option.value+' '+option.label+' '+option.textContent).toLowerCase();
+  return toks.every(t=>text.includes(t));
  }).slice(0,40);
  menu.replaceChildren();
  matches.forEach((option,index)=>{
@@ -1143,6 +1174,17 @@ function enhanceFancyControlTree(root){
  root.querySelectorAll('input[list]').forEach(enhanceFancyAutocomplete);
 }
 
+function repositionOpenFancyMenus(){
+ document.querySelectorAll('.fancy-select.is-open,.fancy-autocomplete.is-open').forEach(wrapper=>{
+  const menu=wrapper.querySelector('.fancy-select-menu,.fancy-suggestion-menu');
+  const anchor=wrapper.querySelector('.fancy-select-trigger,.fancy-autocomplete-input');
+  if(!menu||!anchor||!anchor.isConnected){fancyControlClose(wrapper,false);return}
+  const r=anchor.getBoundingClientRect();
+  if(r.bottom<0||r.top>innerHeight||r.right<0||r.left>innerWidth){fancyControlClose(wrapper,false);return}
+  fancyMenuPosition(wrapper,menu,anchor);
+ });
+}
+
 function startFancyControls(){
  const app=document.getElementById('app');
  if(!app||!document.body||fancyControlsObserver)return;
@@ -1158,6 +1200,24 @@ function startFancyControls(){
   if(!target.closest('.fancy-autocomplete'))document.querySelectorAll('.fancy-autocomplete.is-open').forEach(closeFancyAutocomplete);
   if(!target.closest('#r_item,#reqSug'))reqSugClose();
  });
+ window.addEventListener('resize',repositionOpenFancyMenus);
+ document.addEventListener('scroll',event=>{
+  const t=event.target instanceof Element?event.target:null;
+  if(t&&t.closest('.fancy-select-menu,.fancy-suggestion-menu'))return;
+  repositionOpenFancyMenus();
+  if(t&&t.closest('#reqSug'))return;
+  const reqEl=document.getElementById('reqSug'),reqInp=$('#r_item');
+  if(reqEl&&reqEl.classList.contains('is-open')){
+   if(!reqInp||!reqInp.isConnected){reqSugClose();return}
+   const r=reqInp.getBoundingClientRect();
+   if(r.bottom<0||r.top>innerHeight){reqSugClose();return}
+   const w=Math.min(Math.max(r.width,520),innerWidth-16);
+   reqEl.style.width=w+'px';reqEl.style.left=Math.max(8,Math.min(r.left,innerWidth-w-8))+'px';
+   const below=innerHeight-r.bottom;
+   if(below<220&&r.top>below){reqEl.style.top='auto';reqEl.style.bottom=(innerHeight-r.top+4)+'px'}
+   else{reqEl.style.bottom='auto';reqEl.style.top=(r.bottom+4)+'px'}
+  }
+ },{capture:true,passive:true});
 }
 
 /* ==========================================================================
@@ -1363,7 +1423,7 @@ function vDash(){
  const critAll=[...out,...low].filter(i=>i.notify!==false);
  const mutedCnt=[...out,...low].filter(i=>i.notify===false).length;
  const alert=critAll.slice(0,8).map(i=>`<div class="row"><span><b>${esc(i.sku)}</b> · ${esc(i.name)}<small class="mt">Rak ${esc(i.loc)} · Min: ${num(i.min)} ${esc(i.unit)}</small></span><span style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><label class="chk-wrap" title="Hapus centang untuk mematikan notifikasi & mengecualikan dari Auto Input Request" style="font-weight:500;color:var(--mt);margin-right:2px"><input type="checkbox" checked onchange="toggleItemNotify('${i.id}',this.checked)"><span>Notif</span></label><b>${num(i.stock)}</b> ${badge(i)}${pendBadge(i)} <button class="btn s p" title="Buat Request Pembelian Sparepart" onclick="quickReq('${i.id}')">＋ Restock</button></span></div>`).join('')||'<div class="mt">Semua stok aman 🎉 (atau notifikasi stok kritis dimatikan)</div>';
- const rec=S.tx.slice(-7).reverse().map(t=>`<div class="row"><span>${esc(nm(t.item))}<small class="mt">${esc(t.date)}${t.time?' · '+esc(t.time)+' WIB':''}${t.pic?' · 👤 '+esc(t.pic):''}${t.note?' · '+esc(t.note):''}</small></span><b style="color:var(--${t.type==='in'?'ok':'er'})">${t.type==='in'?'+':'−'}${num(t.qty)} ${esc(unitOf(t.item))}</b></div>`).join('')||'<div class="mt">Belum ada transaksi</div>';
+ const rec=S.tx.slice(-7).reverse().map(t=>`<div class="row"><span>${esc(txName(t))}<small class="mt">${esc(t.date)}${t.time?' · '+esc(t.time)+' WIB':''}${t.pic?' · 👤 '+esc(t.pic):''}${t.note?' · '+esc(t.note):''}</small></span><b style="color:var(--${t.type==='in'?'ok':'er'})">${t.type==='in'?'+':'−'}${num(t.qty)} ${esc(txUnit(t))}</b></div>`).join('')||'<div class="mt">Belum ada transaksi</div>';
  const kp=(l,v,s,act)=>`<div class="card kp" onclick="${act}" title="Klik untuk melihat detail"><div class="l">${l}</div><div class="v">${v}</div><div class="s">${s}</div></div>`;
  
  return `<div class="page-head"><div><h2>Dashboard Maintenance</h2><p class="page-subtitle">Ringkasan kondisi persediaan dan aktivitas spare part (Peran: <b>${ACCOUNTS[currentUser].name}</b>)</p></div><div class="page-actions"><button class="btn" onclick="go('req')">🛒 Request (${(S.reqs||[]).length})</button><button class="btn" onclick="go('proc')">⏳ Proses Request (${(S.reqForms||[]).length})</button><button class="btn p" onclick="go('in')">＋ Barang Masuk</button><button class="btn d" onclick="go('out')">－ Barang Keluar</button></div></div>
@@ -1428,8 +1488,14 @@ function itemHay(i){
  return h;
 }
 function filteredInventoryItems(){
- const q=F.q.toLowerCase();
- const r=S.items.filter(i=>(!q||itemHay(i).includes(q))&&(!F.cat||i.cat===F.cat)&&(!F.st||stat(i)[0]===F.st));
+ const toks=F.q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+ const r=S.items.filter(i=>{
+  if(F.cat&&i.cat!==F.cat)return false;
+  if(F.st&&stat(i)[0]!==F.st)return false;
+  if(!toks.length)return true;
+  const h=itemHay(i);
+  return toks.every(t=>h.includes(t));
+ });
  const so={name:(a,b)=>TXT_COLL.compare(a.name,b.name),stock:(a,b)=>a.stock-b.stock,loc:(a,b)=>TXT_COLL.compare(a.loc,b.loc),sku:(a,b)=>skuCollator.compare(String(a.sku||''),String(b.sku||'')),created_desc:(a,b)=>(Date.parse(b.createdAt)||0)-(Date.parse(a.createdAt)||0),created_asc:(a,b)=>(Date.parse(a.createdAt)||0)-(Date.parse(b.createdAt)||0)}[F.sort];
  return r.sort(so||(()=>0));
 }
@@ -1575,7 +1641,13 @@ function delItem(id){
  if(currentUser!=='user')return toast('Akses ditolak! Hanya User utama yang dapat menghapus master barang.');
  const usedIn=itemUsageRef(id);
  if(usedIn)return toast('Tidak dapat dihapus: barang masih ada di '+usedIn+'. Selesaikan atau hapus dulu.');
- if(pend===id){S.items=S.items.filter(i=>i.id!==id);S.images=(S.images||[]).filter(x=>x.id!==id);pend=null;save();toast('Suku cadang dihapus');drawTable()}else{pend=id;drawTable();setTimeout(()=>{if(pend===id){pend=null;if(V==='list')drawTable()}},3000)}
+ if(pend===id){
+  const it=findById(id);
+  if(it)(S.tx||[]).forEach(t=>{if(t&&t.item===id){if(!t.sku)t.sku=it.sku;if(!t.name)t.name=it.name;if(!t.unit)t.unit=it.unit}});
+  S.items=S.items.filter(i=>i.id!==id);
+  S.images=(S.images||[]).filter(x=>x.id!==id);
+  pend=null;save();toast('Suku cadang dihapus (riwayat transaksi tetap terjaga)');drawTable();
+ }else{pend=id;drawTable();setTimeout(()=>{if(pend===id){pend=null;if(V==='list')drawTable()}},3000)}
 }
 
 /* ==========================================================================
@@ -1651,7 +1723,7 @@ function nextCode(c,excludeId){
  const used=new Set();
  pool.forEach(i=>{const x=String(i.sku).match(/^(.*)-(\d+)$/);if(x&&x[1]===p)used.add(+x[2])});
  let n=1,code=p+'-001';
- while(used.has(n)||pool.some(i=>i.sku===code)){n++;code=p+'-'+String(n).padStart(3,'0')}
+ while(used.has(n)||pool.some(i=>String(i.sku||'').toLowerCase()===code.toLowerCase())){n++;code=p+'-'+String(n).padStart(3,'0')}
  return code;
 }
 
@@ -1670,6 +1742,22 @@ function dupCardHtml(){
  const body=gs.length?gs.map(g=>`<div class="row"><span><b>${esc(g[0].name)}</b><small class="mt">${g.map(i=>`<button type="button" class="lnk" onclick="openItemDlg('${i.id}')">${esc(i.sku)} · ${esc(i.name)}</button>`).join(' · ')}</small></span></div>`).join(''):'<p class="mt">Tidak ada komponen ganda terdeteksi.</p>';
  return `<div class="card" style="margin-top:14px"><h3>⚠️ Cek Duplikat Komponen (${gs.length} kelompok)</h3><p class="mt">Barang berikut namanya sama setelah tanda baca dan spasi diabaikan. Gabungkan secara manual dengan menghapus salah satunya setelah stok dan riwayatnya dipastikan.</p>${body}</div>`;
 }
+/** Menyelaraskan salinan sku, nama, dan satuan pada Draft Request, Form PR berjalan, dan antrean Stock Opname (Arsip PR historis tidak diubah). */
+function syncActiveItemSnapshots(item){
+ if(!item||!item.id)return;
+ [...(S.reqs||[]),...(S.reqForms||[]).flatMap(f=>f.items||[])].forEach(r=>{
+  if(r&&r.itemId===item.id){r.sku=item.sku;r.name=item.name;r.unit=item.unit}
+ });
+ if(typeof OPQ!=='undefined'&&Array.isArray(OPQ)){
+  OPQ.forEach(r=>{
+   if(r&&r.itemId===item.id){
+    r.sku=item.sku;r.name=item.name;r.unit=item.unit;
+    r.systemQty=r3(Number(item.stock)||0);
+    r.diff=r3((Number(r.actualQty)||0)-r.systemQty);
+   }
+  });
+ }
+}
 function saveItem(){
  if(currentUser!=='user'&&!(currentUser==='supervisor'&&!editId))return toast('Akses ditolak! Supervisor hanya dapat menambahkan master barang baru, bukan mengubah barang yang sudah ada.');
  const g=id=>{const el=$('#f_'+id);return el?el.value.trim():''};
@@ -1680,11 +1768,11 @@ function saveItem(){
  // Kode TIDAK diambil dari isian form (kolom Kode hanya-baca): selalu dihitung otomatis agar tidak ada kode ganda.
  // Tambah = nomor kosong terkecil di kategori. Edit = kode tetap bila kategori sama (dan tidak bentrok dengan barang lain);
  // bila kategori diganti, atau kode lama ternyata bentrok, ambil nomor kosong terkecil di kategori itu.
- const keepSku=Boolean(oldItem&&oldItem.cat===cat&&oldItem.sku&&!S.items.some(i=>i.sku===oldItem.sku&&i.id!==oldItem.id));
+ const keepSku=Boolean(oldItem&&oldItem.cat===cat&&oldItem.sku&&!S.items.some(i=>String(i.sku||'').toLowerCase()===String(oldItem.sku).toLowerCase()&&i.id!==oldItem.id));
  const sku=!cat?'':(keepSku?oldItem.sku:nextCode(cat,oldItem?oldItem.id:undefined));
  const o={sku,name:g('name'),cat,loc:g('loc'),unit:g('unit')||'pcs',stock:Math.max(0,parseDec(g('stock'))),min:Math.max(0,parseDec(g('min'))),sup:g('sup'),notify:notifyVal};
  if(!o.sku||!o.name||!o.cat)return toast('Pilih kategori dan isi nama suku cadang');
- if(S.items.some(i=>i.sku===o.sku&&i.id!==editId))return toast('Kode sudah dipakai oleh barang lain');
+ if(S.items.some(i=>String(i.sku||'').toLowerCase()===o.sku.toLowerCase()&&i.id!==editId))return toast('Kode sudah dipakai oleh barang lain');
  const dupNm=S.items.find(i=>i.id!==editId&&normNama(i.name)&&normNama(i.name)===normNama(o.name));
  if(dupNm)return toast('Nama mirip dengan "'+dupNm.name+'" (kode '+dupNm.sku+'). Gunakan barang yang sudah ada.');
  let codeNote='';
@@ -1694,21 +1782,17 @@ function saveItem(){
   const diff=r3(o.stock-(Number(existing.stock)||0));
   const oldSku=existing.sku;
   Object.assign(existing,o);
-  if(oldSku!==o.sku){
-   codeNote=' · Kode baru: '+o.sku;
-   // Draft Request & Form PR berjalan menyimpan salinan kode; samakan agar tidak menampilkan kode lama
-   // (kode lama kini kosong dan bisa dipakai barang baru). Arsip PR tidak diubah (dokumen historis).
-   [...(S.reqs||[]),...(S.reqForms||[]).flatMap(f=>f.items||[])].forEach(r=>{if(r&&r.itemId===existing.id)r.sku=o.sku});
-  }
+  if(oldSku!==o.sku)codeNote=' · Kode baru: '+o.sku;
+  syncActiveItemSnapshots(existing);
   if(diff!==0){
-   S.tx.push({id:uid(),date:today(),time:wibTime(),item:existing.id,type:diff>0?'in':'out',qty:r3(Math.abs(diff)),pic:actor(),by:currentUser,isAdj:true,note:'Penyesuaian stok manual (Edit Master)'});
+   S.tx.push({id:uid(),date:today(),time:wibTime(),item:existing.id,sku:existing.sku,name:existing.name,unit:existing.unit,type:diff>0?'in':'out',qty:r3(Math.abs(diff)),pic:actor(),by:currentUser,isAdj:true,note:'Penyesuaian stok manual (Edit Master)'});
   }
  }else{
   const n={id:uid(),...o,createdAt:new Date().toISOString()};
   S.items.push(n);
   codeNote=' · Kode: '+n.sku;
   if(n.stock>0){
-   S.tx.push({id:uid(),date:today(),time:wibTime(),item:n.id,type:'in',qty:n.stock,pic:actor(),by:currentUser,note:'Stok awal',isInit:true});
+   S.tx.push({id:uid(),date:today(),time:wibTime(),item:n.id,sku:n.sku,name:n.name,unit:n.unit,type:'in',qty:n.stock,pic:actor(),by:currentUser,note:'Stok awal',isInit:true});
   }
  }
  save();toast('Master suku cadang tersimpan'+codeNote);go('list');
@@ -1807,11 +1891,9 @@ function expPDF(ty){
  const H=hist(ty),[f,t]=rng(ty),title='Riwayat Suku Cadang '+(ty==='in'?'Masuk':'Keluar');
  const w=window.open('','_blank');
  if(!w){toast('Izinkan pop-up browser untuk mencetak PDF');return}
- const rows=H.map(x=>{
-  const i=findById(x.item)||{};
-  return `<tr><td>${esc(x.date)}${x.time?' '+esc(x.time):''}</td><td>${esc(i.sku||'-')}</td><td>${esc(nm(x.item))}</td><td class="num">${num(x.qty)} ${esc(i.unit||'')}</td><td>${esc(x.pic||'-')}</td><td>${esc(x.note||'-')}</td></tr>`;
- }).join('');
- w.document.write(`<!DOCTYPE html><html lang="id"><head><meta charset="utf-8"><title>${title}</title><style>
+ const rows=H.map(x=>`<tr><td>${esc(x.date)}${x.time?' '+esc(x.time):''}</td><td>${esc(txSku(x))}</td><td>${esc(txName(x))}</td><td class="num">${num(x.qty)} ${esc(txUnit(x))}</td><td>${esc(x.pic||'-')}</td><td>${esc(x.note||'-')}</td></tr>`).join('');
+ const pdfTitle='Riwayat-Suku-Cadang-'+(ty==='in'?'Masuk':'Keluar')+'-'+((f||t)?((f||'awal')+'_sd_'+(t||'sekarang')):today());
+ w.document.write(`<!DOCTYPE html><html lang="id"><head><meta charset="utf-8"><title>${esc(pdfTitle)}</title><style>
  @page{size:A4 portrait;margin:14mm}*{box-sizing:border-box}body{font:12px Arial,sans-serif;color:#202938;margin:0}
  h1{font-size:18px;margin:0 0 4px}p{font-size:11px;color:#5d6878;margin:0 0 14px}
  table{width:100%;border-collapse:collapse}th,td{border:1px solid #cbd3df;padding:7px 9px;text-align:left}th{background:#eef2f7;font-weight:700}td.num{text-align:right;font-variant-numeric:tabular-nums}
@@ -1822,12 +1904,12 @@ function expPDF(ty){
  w.document.close();
 }
 
-/** Tampilan form + riwayat untuk barang masuk/keluar. Supervisor mendapat pesan "Akses Dibatasi". */
+/** Tampilan form + riwayat untuk barang masuk/keluar. */
 function vTx(ty){
  const hAll=hist(ty);
  const rows=hAll.slice(0,LIM[ty]).map(t=>{
-  const i=findById(t.item)||{};
-  return `<tr><td>${esc(t.date)}<small>${t.time?esc(t.time)+' WIB':'-'}</small></td><td><b>${esc(i.sku||'-')}</b> · ${esc(nm(t.item))}</td><td><span class="b ${t.type==='in'?'ok':'er'}">${t.type==='in'?'Terima':'Pakai'}</span></td><td class="r"><b>${num(t.qty)}</b> ${esc(i.unit||'')}</td><td><b>${esc(t.pic||'-')}</b>${t.picTitle?`<small>${esc(t.picTitle)}</small>`:''}${t.by?`<small>Input: ${esc(t.by)}</small>`:''}</td><td>${esc(t.note||'-')}</td><td><button class="btn s d" onclick="delTx('${t.id}',()=>drawHist('${ty}'))">${pend==='tx_'+t.id?'Yakin Batal?':'Batal'}</button></td></tr>`;
+  const gone=!findById(t.item);
+  return `<tr><td>${esc(t.date)}<small>${t.time?esc(t.time)+' WIB':'-'}</small></td><td><b>${esc(txSku(t))}</b> · ${esc(txName(t))}${gone?'<small class="mt">(master dihapus)</small>':''}</td><td><span class="b ${t.type==='in'?'ok':'er'}">${t.type==='in'?'Terima':'Pakai'}</span></td><td class="r"><b>${num(t.qty)}</b> ${esc(txUnit(t))}</td><td><b>${esc(t.pic||'-')}</b>${t.picTitle?`<small>${esc(t.picTitle)}</small>`:''}${t.by?`<small>Input: ${esc(t.by)}</small>`:''}</td><td>${esc(t.note||'-')}</td><td>${txCancelActionHtml(t,`()=>drawHist('${ty}')`)}</td></tr>`;
  }).join('')||'<tr><td colspan="7" class="mt">Belum ada transaksi</td></tr>';
  const moreRow=hAll.length>LIM[ty]?`<tr><td colspan="7" class="c"><button class="btn s" onclick="LIM['${ty}']+=100;drawHist('${ty}')">Tampilkan 100 lagi (${LIM[ty]} dari ${hAll.length})</button></td></tr>`:'';
  return `<div class="page-head"><div><h2>${ty==='in'?'➕ Suku Cadang Masuk (Restock)':'➖ Suku Cadang Keluar (Pemakaian)'}</h2><p class="page-subtitle">${ty==='in'?'Tambahkan beberapa sparepart ke daftar pemeriksaan, periksa kembali, lalu konfirmasi untuk menambah stok.':'Tambahkan beberapa sparepart beserta PIC ke daftar pemeriksaan, periksa kembali, lalu konfirmasi untuk mengurangi stok.'}</p></div>${ty==='in'?`<div class="page-actions"><button class="btn" onclick="go('proc')">⏳ Cek Penerimaan dari Proses Request</button>${['user','supervisor'].includes(currentUser)?'<button class="btn" onclick="go(\'master\')">+ Buat Master Baru</button>':''}</div>`:''}</div>
@@ -1847,10 +1929,17 @@ function vTx(ty){
 
 /** Mencari barang dari teks pilihan form ("SKU · Nama", SKU, atau nama). */
 function findItem(s){
- s=s.trim().toLowerCase();if(!s)return null;
- const m=S.items.filter(i=>(i.sku+' · '+i.name).toLowerCase()===s||i.sku.toLowerCase()===s||i.name.toLowerCase()===s);
+ s=String(s||'').trim().toLowerCase();if(!s)return null;
+ const m=S.items.filter(i=>
+  (i.sku+' · '+i.name).toLowerCase()===s||
+  (i.name+' ('+i.sku+')').toLowerCase()===s||
+  String(i.sku||'').toLowerCase()===s||
+  String(i.name||'').toLowerCase()===s
+ );
  if(m.length===1)return m[0];
- const p=S.items.filter(i=>(i.sku+' '+i.name).toLowerCase().includes(s));return p.length===1?p[0]:null;
+ const toks=s.split(/\s+/).filter(Boolean);
+ const p=S.items.filter(i=>{const h=(i.sku+' '+i.name).toLowerCase();return toks.every(t=>h.includes(t))});
+ return p.length===1?p[0]:null;
 }
 
 /** Menampilkan info stok/satuan barang yang dipilih di form transaksi. */
@@ -1961,7 +2050,7 @@ function commitTxQueue(ty){
  q.forEach(x=>{
   const it=findById(x.item);
   it.stock=r3(it.stock+(ty==='in'?x.qty:-x.qty));
-  S.tx.push({id:uid(),date:x.date||today(),time:x.time||wibTime(),item:x.item,type:ty,qty:x.qty,
+  S.tx.push({id:uid(),date:x.date||today(),time:x.time||wibTime(),item:x.item,sku:it.sku,name:it.name,unit:it.unit,type:ty,qty:x.qty,
    pic:x.pic|| (ty==='in'?'Admin Gudang':'-'),picTitle:x.picTitle||'',by:x.by||currentUser,note:x.note||''});
  });
  const count=q.length;TXQ[ty]=[];
@@ -1969,14 +2058,37 @@ function commitTxQueue(ty){
  go(ty);
 }
 
+/** Alasan sebuah transaksi tidak boleh dibatalkan langsung dari riwayat ("" bila boleh dibatalkan oleh peran saat ini). */
+function txCancelBlockReason(t){
+ if(!t)return 'Transaksi tidak ditemukan.';
+ const lk=prLinkOfTx(t.id);
+ if(lk)return 'Transaksi ini berasal dari Form '+lk+'. Batalkan lewat menu Proses Request.';
+ if(t.isOpname)return 'Penyesuaian Stock Opname tidak dapat dibatalkan dari riwayat. Lakukan Stock Opname ulang bila perlu koreksi.';
+ if(t.isInit)return 'Stok awal registrasi barang tidak dapat dibatalkan dari riwayat. Ubah stok melalui Edit Master atau Stock Opname.';
+ if(t.isAdj)return 'Penyesuaian stok Master/Import tidak dapat dibatalkan dari riwayat. Koreksi melalui Edit Master atau Stock Opname.';
+ if(!ACCOUNTS[currentUser]?.tabs.includes(t.type))return `Akun ${ACCOUNTS[currentUser]?.name||currentUser} tidak memiliki izin membatalkan transaksi ${t.type==='in'?'barang masuk':'barang keluar'}.`;
+ if(!findById(t.item))return 'Master barang transaksi ini sudah dihapus sehingga stok tidak dapat dikembalikan.';
+ return '';
+}
+
+/** HTML kolom aksi pada tabel riwayat transaksi (tombol Batal bila diizinkan, atau lencana terkunci beserta alasan). */
+function txCancelActionHtml(t,rerenderExpr){
+ const blk=txCancelBlockReason(t);
+ if(!blk)return `<button class="btn s d" onclick="delTx('${t.id}',${rerenderExpr})">${pend==='tx_'+t.id?'Yakin Batal?':'Batal'}</button>`;
+ const tag=prLinkOfTx(t.id)?'Form PR':t.isOpname?'Opname':t.isInit?'Stok Awal':t.isAdj?'Penyesuaian':!findById(t.item)?'Master Dihapus':'Terkunci';
+ return `<span class="b" style="background:var(--sf2);color:var(--mt);cursor:not-allowed" title="${esc(blk)}">🔒 ${tag}</span>`;
+}
+
 /**
- * Membatalkan transaksi dengan konfirmasi dua klik dan mengembalikan stok.
- * Ditolak untuk supervisor, transaksi asal PR, dan bila pembatalan membuat stok negatif.
+ * Membatalkan transaksi manual dengan konfirmasi dua klik dan mengembalikan stok.
+ * Ditolak untuk transaksi otomatis (PR, Opname, Stok Awal, Penyesuaian), peran tanpa izin menu terkait, dan bila stok tidak cukup.
  * @param rerenderFn fungsi untuk menggambar ulang halaman pemanggil.
  */
 function delTx(txId,rerenderFn){
- const lk=prLinkOfTx(txId);
- if(lk)return toast('Transaksi ini berasal dari Form '+lk+'. Batalkan lewat ceklis penerimaan di menu Proses Request.');
+ const probe=S.tx.find(x=>x.id===txId);
+ if(!probe)return;
+ const blk=txCancelBlockReason(probe);
+ if(blk)return toast(blk);
  if(pend!=='tx_'+txId){
   pend='tx_'+txId;
   rerenderFn();
@@ -1987,14 +2099,15 @@ function delTx(txId,rerenderFn){
  const idx=S.tx.findIndex(x=>x.id===txId);
  if(idx<0)return;
  const t=S.tx[idx];
+ const blk2=txCancelBlockReason(t);
+ if(blk2)return toast(blk2);
  const it=findById(t.item);
- if(it){
-  if(t.type==='in'){
-   if(it.stock<t.qty)return toast('Gagal batal: stok saat ini lebih kecil dari transaksi masuk tersebut');
-   it.stock=r3(it.stock-t.qty);
-  }else{
-   it.stock=r3(it.stock+t.qty);
-  }
+ if(!it)return toast('Master barang transaksi ini sudah dihapus sehingga stok tidak dapat dikembalikan.');
+ if(t.type==='in'){
+  if(it.stock<t.qty)return toast('Gagal batal: stok saat ini lebih kecil dari transaksi masuk tersebut');
+  it.stock=r3(it.stock-t.qty);
+ }else{
+  it.stock=r3(it.stock+t.qty);
  }
  S.tx.splice(idx,1);
  save();
@@ -2006,7 +2119,7 @@ function delTx(txId,rerenderFn){
    [14] FITUR: TRANSAKSI TERAKHIR (log gabungan)
    --------------------------------------------------------------------------
    Tujuan   : Log semua transaksi (masuk, keluar, penyesuaian) dengan pencarian & filter.
-   Menu     : tab "tx" -> vRecent(). Akses: semua peran melihat; hapus = bukan supervisor.
+   Menu     : tab "tx" -> vRecent(). Akses: semua peran melihat; pembatalan sesuai izin menu & jenis transaksi.
    Paginasi : tombol "tampilkan lebih banyak" menambah LIM.rec sebanyak 100 baris.
    Data     : S.tx; filter di RF; batas tampil LIM.rec.
    Export   : tombol CSV -> expCSV('tx') (bagian 19).
@@ -2014,21 +2127,20 @@ function delTx(txId,rerenderFn){
 
 /** Tampilan log transaksi gabungan dengan filter jenis, tanggal, dan pencarian (RF). */
 function vRecent(){
- const q=RF.q.toLowerCase();
+ const toks=RF.q.trim().toLowerCase().split(/\s+/).filter(Boolean);
  const all=txSorted().filter(t=>{
   if(RF.type&&t.type!==RF.type)return false;
   if(RF.from&&t.date<RF.from)return false;
   if(RF.to&&t.date>RF.to)return false;
-  if(q){
-   const i=findById(t.item)||{};
-   const hay=[i.sku||'',nm(t.item),t.pic||'',t.note||'',t.date].join(' ').toLowerCase();
-   if(!hay.includes(q))return false;
+  if(toks.length){
+   const hay=[txSku(t),txName(t),t.pic||'',t.note||'',t.date].join(' ').toLowerCase();
+   if(!toks.every(k=>hay.includes(k)))return false;
   }
   return true;
  });
  const rows=all.slice(0,LIM.rec).map(t=>{
-  const i=findById(t.item)||{};
-  return `<tr><td>${esc(t.date)}<small>${t.time?esc(t.time)+' WIB':'-'}</small></td><td><b>${esc(i.sku||'-')}</b></td><td>${esc(nm(t.item))}</td><td><span class="b ${t.type==='in'?'ok':'er'}">${t.type==='in'?'Masuk':'Keluar'}</span></td><td class="r"><b>${num(t.qty)}</b> ${esc(i.unit||'')}</td><td><b>${esc(t.pic||'-')}</b>${t.picTitle?`<small>${esc(t.picTitle)}</small>`:''}${t.by?`<small>Input: ${esc(t.by)}</small>`:''}</td><td>${esc(t.note||'-')}</td><td><button class="btn s d" onclick="delTx('${t.id}',render)">${pend==='tx_'+t.id?'Yakin Batal?':'Batal'}</button></td></tr>`;
+  const gone=!findById(t.item);
+  return `<tr><td>${esc(t.date)}<small>${t.time?esc(t.time)+' WIB':'-'}</small></td><td><b>${esc(txSku(t))}</b></td><td>${esc(txName(t))}${gone?'<small class="mt">(master dihapus)</small>':''}</td><td><span class="b ${t.type==='in'?'ok':'er'}">${t.type==='in'?'Masuk':'Keluar'}</span></td><td class="r"><b>${num(t.qty)}</b> ${esc(txUnit(t))}</td><td><b>${esc(t.pic||'-')}</b>${t.picTitle?`<small>${esc(t.picTitle)}</small>`:''}${t.by?`<small>Input: ${esc(t.by)}</small>`:''}</td><td>${esc(t.note||'-')}</td><td>${txCancelActionHtml(t,'render')}</td></tr>`;
  }).join('')||'<tr><td colspan="8" class="mt">Tidak ada transaksi yang cocok</td></tr>';
  const moreRow=all.length>LIM.rec?`<tr><td colspan="8" class="c"><button class="btn s" onclick="LIM.rec+=100;drawRecentBody()">Tampilkan 100 lagi (${LIM.rec} dari ${all.length})</button></td></tr>`:'';
  return `<div class="page-head"><div><h2>Transaksi Terakhir</h2><p class="page-subtitle">Pantau seluruh histori penerimaan, pemakaian, PIC pengambil, dan batalkan transaksi jika salah input.</p></div><div class="page-actions"><button class="btn" onclick="expCSV('tx')">📥 Export Transaksi (.csv)</button></div></div>
@@ -2210,17 +2322,7 @@ addEventListener('resize',reqSugClose);
 
 /** Mencari barang dari teks pilihan form request ("Nama (SKU)", SKU, atau nama). */
 function findItemForReq(s){
- s=String(s||'').trim().toLowerCase();
- if(!s)return null;
- const exact=S.items.filter(i=>
-  `${i.name} (${i.sku})`.toLowerCase()===s ||
-  `${i.sku} · ${i.name}`.toLowerCase()===s ||
-  i.name.toLowerCase()===s ||
-  i.sku.toLowerCase()===s
- );
- if(exact.length===1)return exact[0];
- const part=S.items.filter(i=>`${i.name} ${i.sku}`.toLowerCase().includes(s));
- return part.length===1?part[0]:null;
+ return findItem(s);
 }
 
 /** Menampilkan info stok, status, dan PR berjalan untuk barang yang dipilih. */
@@ -2345,14 +2447,20 @@ function clearReqs(){
 function nextPrDocNo(){
  const td=today().replace(/-/g,'');
  const prefix=`PR-MNT/${td}/`;
+ const used=new Set();
  let maxSeq=0;
  [...(S.reqForms||[]),...(S.reqArchive||[])].forEach(f=>{
-  if(String(f.docNo||'').startsWith(prefix)){
-   const n=Number(f.docNo.slice(prefix.length))||0;
+  const d=String((f&&f.docNo)||'');
+  if(d)used.add(d);
+  if(d.startsWith(prefix)){
+   const n=parseInt(d.slice(prefix.length),10)||0;
    if(n>maxSeq)maxSeq=n;
   }
  });
- return prefix+String(maxSeq+1).padStart(2,'0');
+ let seq=maxSeq+1;
+ let docNo=prefix+String(seq).padStart(2,'0');
+ while(used.has(docNo)){seq++;docNo=prefix+String(seq).padStart(2,'0')}
+ return docNo;
 }
 
 /** Mengubah draft (S.reqs) menjadi daftar item Form PR. Dipakai Simpan ke Proses Request dan cetak draft PDF. */
@@ -2446,7 +2554,10 @@ function printReqFormPDF(formObj){
   </tr>`;
  }).join('');
 
- w.document.write(`<!DOCTYPE html><html lang="id"><head><meta charset="utf-8"><title></title><style>
+ const rawDoc=String(formObj.docNo||'').trim();
+ const docSlug=/^DRAFT\b/i.test(rawDoc)?('PR-Draft-'+today()):rawDoc.replace(/[^A-Za-z0-9_-]+/g,'-').replace(/^-+|-+$/g,'');
+ const pdfTitle='Form-'+(docSlug||('PR-'+today()));
+ w.document.write(`<!DOCTYPE html><html lang="id"><head><meta charset="utf-8"><title>${esc(pdfTitle)}</title><style>
  @page{size:A4 portrait;margin:0}
  *{box-sizing:border-box}
  body{font:12px/1.45 Arial,Helvetica,sans-serif;color:#1b2330;margin:0;padding:15mm}
@@ -2573,11 +2684,11 @@ function vProc(){
  </div>`;
 
  if(procTab==='archive'){
-  const q=archQ.toLowerCase();
+  const toks=archQ.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const filteredArch=S.reqArchive.filter(f=>{
-   if(!q)return true;
-   const hay=[f.docNo,f.date,f.completedDate||'',...f.items.map(i=>i.sku+' '+i.name+' '+(i.receivedBy||''))].join(' ').toLowerCase();
-   return hay.includes(q);
+   if(!toks.length)return true;
+   const hay=[f.docNo,f.date,f.completedDate||'',...f.items.map(i=>[i.sku,i.name,i.receivedBy||'',...rowParts(i).map(p=>p.pic||'')].join(' '))].join(' ').toLowerCase();
+   return toks.every(t=>hay.includes(t));
   });
 
   const archCards=filteredArch.map(f=>{
@@ -2585,16 +2696,21 @@ function vProc(){
    const isOpen=openArchId===f.id;
    const rows=f.items.map((it,idx)=>{
     const ps=rowParts(it),rv=rowRecv(it)||Number(it.qty)||0;
+    const origQty=it.orderedQty!==undefined?Number(it.orderedQty):Number(it.qty);
     const who=[...new Set(ps.map(p=>p.by).filter(Boolean))].join(', ')||it.receivedBy||'Admin Gudang';
     const multi=ps.length>1;
+    const undoBtn=p=>{
+     const uk='uarch_'+f.id+'_'+it.id+'_'+p.id,on=pend===uk;
+     return ` <button class="btn s ${on?'d':''}" style="padding:1px 7px;font-size:11px" title="Batalkan kedatangan ini (stok dikurangi & PR kembali ke Dalam Proses)" onclick="undoReceivePart('${f.id}','${it.id}','${esc(p.id)}')">${on?'Yakin Batal?':'↩ Batal'}</button>`;
+    };
     return `<tr>
     <td class="c">${idx+1}</td>
     <td><b>${esc(it.sku)}</b></td>
     <td>${esc(it.name)}${it.note?`<small>${esc(it.note)}</small>`:''}</td>
     <td class="r">${num(it.stockSnapshot??0)} ${esc(it.unit)}</td>
-    <td class="r"><b>+${num(rv)}</b> ${esc(it.unit)}${rv!==Number(it.qty)?`<small>dipesan ${num(it.qty)}</small>`:''}${multi?`<small>${ps.length}x kedatangan</small>`:''}</td>
+    <td class="r"><b>+${num(rv)}</b> ${esc(it.unit)}${rv!==origQty?`<small>dipesan ${num(origQty)}</small>`:''}${multi?`<small>${ps.length}x kedatangan</small>`:''}</td>
     <td><b>${esc(who)}</b></td>
-    <td><span class="b ok">✓ Diterima (${esc(it.receivedDate||f.completedDate||'-')}${it.receivedTime?' '+esc(it.receivedTime)+' WIB':''})</span>${multi?ps.map(p=>`<small>+${num(p.qty)} ${esc(it.unit)} · ${esc(p.date||'')}${p.time?' '+esc(p.time):''} · ${esc(p.by||'-')}</small>`).join(''):''}</td>
+    <td><span class="b ok">✓ Diterima (${esc(it.receivedDate||f.completedDate||'-')}${it.receivedTime?' '+esc(it.receivedTime)+' WIB':''})</span>${!multi&&ps[0]?undoBtn(ps[0]):''}${multi?ps.map(p=>`<small>+${num(p.qty)} ${esc(it.unit)} · ${esc(p.date||'')}${p.time?' '+esc(p.time):''} · ${esc(p.by||'-')}${undoBtn(p)}</small>`).join(''):''}</td>
    </tr>`}).join('');
 
    return `<div class="card pr-card ${isOpen?'open':''}">
@@ -2613,7 +2729,7 @@ function vProc(){
      </div>
     </div>
     ${isOpen?`<div class="pr-body">
-     <div style="font-size:13px;margin-bottom:10px"><b>Rincian Penerimaan Barang pada Form ${esc(f.docNo)}:</b> Seluruh barang di bawah ini telah masuk ke stok gudang dan tercatat di Riwayat Barang Masuk.</div>
+     <div style="font-size:13px;margin-bottom:10px"><b>Rincian Penerimaan Barang pada Form ${esc(f.docNo)}:</b> Seluruh barang di bawah ini telah masuk ke stok gudang dan tercatat di Riwayat Barang Masuk. Gunakan tombol <b>↩ Batal</b> jika ada penerimaan yang perlu dikoreksi dan dikembalikan ke <b>⏳ Dalam Proses</b>.</div>
      <div class="tw" style="background:var(--sf);border:1px solid var(--bd)">
       <table>
        <thead>
@@ -2658,6 +2774,7 @@ function vProc(){
   const total=f.items.length;
   const done=f.items.filter(x=>x.received).length;
   const partialRows=f.items.filter(x=>!x.received&&rowRecv(x)>0).length;
+  const hasRecv=done>0||partialRows>0;
   const pct=total?Math.round(f.items.reduce((a,x)=>a+(x.received?1:(Number(x.qty)>0?Math.min(1,rowRecv(x)/Number(x.qty)):0)),0)/total*100):0;
   const isOpen=openFormId===f.id;
   const partBadge='background:rgba(59,130,246,.15);color:#3b82f6';
@@ -2665,6 +2782,7 @@ function vProc(){
    const master=findById(it.itemId);
    const curStock=master?master.stock:(it.stockSnapshot??0);
    const ps=rowParts(it),got=rowRecv(it),remain=rowRemain(it),complete=Boolean(it.received);
+   const isOverPend=Boolean(pend&&pend.startsWith('ovr_'+it.id+'_'));
    const log=ps.length?ps.map((p,pi)=>`<small style="display:block">#${pi+1} +${num(p.qty)} ${esc(it.unit)} · ${esc(p.date||'')}${p.time?' '+esc(p.time):''} · ${esc(p.by||'-')} <button class="btn s" style="padding:0 6px;font-size:11px" title="Batalkan kedatangan ini (stok dikurangi)" onclick="undoReceivePart('${f.id}','${it.id}','${esc(p.id)}')">↩ Batal</button></small>`).join(''):'';
    const status=complete?`<span class="b ok">✓ Lengkap</span>`:(got>0?`<span class="b" style="${partBadge}">🔵 Sebagian (${num(got)} / ${num(it.qty)})</span>`:`<span class="b wa">⏳ Belum Diterima</span>`);
    return `<tr class="${complete?'done-row':''}">
@@ -2675,9 +2793,9 @@ function vProc(){
     <td class="r"><b>${num(it.qty)}</b> ${esc(it.unit)}</td>
     <td class="r">${num(got)} ${esc(it.unit)}</td>
     <td class="r">${complete?'-':`<b style="color:var(--wa)">${num(remain)}</b> ${esc(it.unit)}`}</td>
-    <td class="r">${complete?'-':`<input id="rq_${it.id}" type="text" inputmode="decimal" value="${esc(rcvDraft[it.id]!==undefined?rcvDraft[it.id]:remain)}" oninput="cleanDec(this);rcvDraft['${it.id}']=this.value" style="width:84px;text-align:right;padding:5px 8px"> ${esc(it.unit)}`}</td>
+    <td class="r">${complete?'-':`<input id="rq_${it.id}" type="text" inputmode="decimal" value="${esc(rcvDraft[it.id]!==undefined?rcvDraft[it.id]:remain)}" oninput="cleanDec(this);rcvDraft['${it.id}']=this.value;if(pend&&pend.startsWith('ovr_${it.id}_'))pend=null" style="width:84px;text-align:right;padding:5px 8px"> ${esc(it.unit)}`}</td>
     <td>${status}</td>
-    <td class="c">${complete?'':`<button class="btn s p" title="Catat barang yang datang sekarang. Jika kurang dari sisa, PR tetap terbuka." onclick="receiveReqItem('${f.id}','${it.id}')">📥 Terima</button>`}</td>
+    <td class="c">${complete?'':`<button class="btn s ${isOverPend?'d':'p'}" title="Catat barang yang datang sekarang. Jika kurang dari sisa, PR tetap terbuka." onclick="receiveReqItem('${f.id}','${it.id}')">${isOverPend?'Yakin Lebih?':'📥 Terima'}</button>`}</td>
    </tr>`;
   }).join('');
 
@@ -2697,7 +2815,7 @@ function vProc(){
      </div>
      <button class="btn s" onclick="printReqFormById('${f.id}',event)" title="Cetak Ulang PDF Form Request">🖨️ PDF</button>
      ${currentUser==='user'?`<button class="btn s" style="background:var(--wa-bg);color:var(--wa);border-color:var(--wa);font-weight:600" onclick="returnReqFormToDraft('${f.id}',event)" title="Kembalikan item PR ini ke daftar draft pesanan (belum diproses)">${pend==='ret_'+f.id?'Yakin Kembalikan ke Draft?':'↩ Kembalikan ke Draft'}</button>`:''}
-     <button class="btn s d" onclick="delReqForm('${f.id}',event)" title="Hapus Form Request">${pend==='prf_'+f.id?'Yakin?':'Hapus'}</button>
+     <button class="btn s d" onclick="delReqForm('${f.id}',event)" title="${hasRecv?'Tutup sisa pesanan & arsipkan barang yang sudah diterima':'Hapus Form Request'}">${pend==='prf_'+f.id?(hasRecv?'Yakin Tutup & Arsipkan?':'Yakin?'):'Hapus'}</button>
      <span style="font-size:14px;color:var(--mt);padding:0 4px">${isOpen?'▲':'▼'}</span>
     </div>
    </div>
@@ -2793,11 +2911,22 @@ function receiveReqItem(formId,rowId){
  const inp=document.getElementById('rq_'+rowId);
  const qty=r3(inp?parseDec(inp.value):(rcvDraft[rowId]!==undefined?parseDec(rcvDraft[rowId]):rowRemain(row)));
  if(!(qty>0)){toast('Isi jumlah yang diterima (lebih dari 0)');render();return}
- delete rcvDraft[rowId];
- const picName=curPic()?curPic().name:(rcvPic.trim()||'Admin Gudang');
  const ordered=Number(row.qty)||0;
  const before=rowRecv(row);
+ const remain=rowRemain(row);
  const after=r3(before+qty);
+ const overKey='ovr_'+rowId+'_'+qty;
+ if(after>ordered&&pend!==overKey){
+  rcvDraft[rowId]=inp?inp.value:String(qty);
+  pend=overKey;
+  toast(`Jumlah terima (${num(qty)} ${row.unit}) melebihi sisa pesanan (${num(remain)} ${row.unit}). Klik "Yakin Lebih?" sekali lagi untuk melanjutkan.`);
+  render();
+  setTimeout(()=>{if(pend===overKey){pend=null;if(V==='proc')render()}},4000);
+  return;
+ }
+ if(pend===overKey)pend=null;
+ delete rcvDraft[rowId];
+ const picName=curPic()?curPic().name:(rcvPic.trim()||'Admin Gudang');
  const txId=uid();
  ensureParts(row);
  row.parts.push({id:uid(),qty:qty,date:today(),time:wibTime(),by:picName,txId:txId});
@@ -2812,6 +2941,9 @@ function receiveReqItem(formId,rowId){
   date:today(),
   time:wibTime(),
   item:master.id,
+  sku:master.sku,
+  name:master.name,
+  unit:master.unit,
   type:'in',
   qty:qty,
   pic:picName,
@@ -2840,9 +2972,10 @@ function receiveReqItem(formId,rowId){
  else toast(`"${row.name}" +${num(qty)} ${row.unit} masuk ke Stok. Baru ${num(after)} dari ${num(ordered)}, sisa ${num(rowRemain(row))}. PR tetap terbuka.`);
 }
 
-/** Membatalkan SATU kedatangan pada baris PR: stok dikurangi & transaksi masuknya dihapus (ditolak bila stok sudah terpakai). */
+/** Membatalkan SATU kedatangan pada baris PR (aktif maupun arsip): stok dikurangi & transaksi masuknya dihapus (ditolak bila stok sudah terpakai). */
 function undoReceivePart(formId,rowId,partId){
- const f=(S.reqForms||[]).find(x=>x.id===formId);
+ let f=(S.reqForms||[]).find(x=>x.id===formId),fromArch=false;
+ if(!f){f=(S.reqArchive||[]).find(x=>x.id===formId);fromArch=Boolean(f)}
  if(!f)return;
  const row=(f.items||[]).find(x=>x.id===rowId);
  if(!row)return;
@@ -2855,13 +2988,41 @@ function undoReceivePart(formId,rowId,partId){
  if(pi<0)return;
  const qty=Number(probe[pi].qty)||0;
  if(master.stock<qty){toast('Gagal batal: stok barang saat ini sudah terpakai');render();return}
+ const uKey='uarch_'+formId+'_'+rowId+'_'+partId;
+ if(fromArch&&pend!==uKey){
+  pend=uKey;
+  toast('Klik "Yakin Batal?" sekali lagi untuk membatalkan penerimaan & mengembalikan PR ke Dalam Proses.');
+  render();
+  setTimeout(()=>{if(pend===uKey){pend=null;if(V==='proc')render()}},3500);
+  return;
+ }
+ if(fromArch)pend=null;
  ensureParts(row);
  delete rcvDraft[rowId];
  const part=row.parts[pi];
  master.stock=r3(master.stock-qty);
  if(part.txId)S.tx=S.tx.filter(t=>t.id!==part.txId);
  row.parts.splice(pi,1);
+ if(row.orderedQty!==undefined&&rowRecv(row)<Number(row.orderedQty)){
+  row.qty=Number(row.orderedQty);
+  delete row.orderedQty;
+ }
  syncRowReceipt(row);
+ if(fromArch&&!f.items.every(x=>x.received)){
+  delete f.completedDate;
+  delete f.completedTime;
+  S.reqArchive=(S.reqArchive||[]).filter(x=>x.id!==formId);
+  if(!Array.isArray(S.reqForms))S.reqForms=[];
+  if(!S.reqForms.some(x=>x.id===f.id))S.reqForms.unshift(f);
+  if(openArchId===formId)openArchId=S.reqArchive[0]?.id||null;
+  openFormId=f.id;
+  procTab='active';
+  save();
+  renderNav();
+  render();
+  toast(`Kedatangan "${row.name}" (${num(qty)} ${row.unit}) dibatalkan & Form ${f.docNo} dikembalikan ke Dalam Proses.`);
+  return;
+ }
  save();
  renderNav();
  render();
@@ -2924,7 +3085,13 @@ function returnReqFormToDraft(formId, ev){
  if(hasReceivedParts){
   // Jika sudah ada yang diterima, arsipkan Form PR untuk sisa barang yang sudah masuk stok
   f.items = f.items.filter(x => rowRecv(x) > 0);
-  f.items.forEach(x => { x.qty = rowRecv(x); x.received = true; syncRowReceipt(x); });
+  f.items.forEach(x => {
+   const rv = rowRecv(x);
+   if(x.orderedQty === undefined && Number(x.qty) !== rv) x.orderedQty = Number(x.qty);
+   x.qty = rv;
+   x.received = true;
+   syncRowReceipt(x);
+  });
   f.completedDate = today();
   f.completedTime = wibTime();
   if(!Array.isArray(S.reqArchive)) S.reqArchive = [];
@@ -2943,16 +3110,44 @@ function returnReqFormToDraft(formId, ev){
  go('req');
 }
 
-/** Menghapus Form PR berjalan dengan konfirmasi dua klik. Bukan untuk supervisor. */
+/** Menghapus Form PR berjalan dengan konfirmasi dua klik. Bila sudah ada barang diterima sebagian, barang yang masuk diarsipkan agar jejak audit terjaga. */
 function delReqForm(formId,ev){
  if(ev)ev.stopPropagation();
+ const f=(S.reqForms||[]).find(x=>x.id===formId);
+ if(!f)return;
+ const hasReceivedParts=(f.items||[]).some(x=>rowRecv(x)>0);
  if(pend!=='prf_'+formId){
   pend='prf_'+formId;
+  if(hasReceivedParts)toast('Sebagian barang pada PR ini sudah diterima. Klik sekali lagi untuk menutup sisa pesanan & mengarsipkan barang yang sudah masuk (atau klik ↩ Batal pada baris barang untuk mengembalikan stok).');
   render();
-  setTimeout(()=>{if(pend==='prf_'+formId){pend=null;if(V==='proc')render()}},3000);
+  setTimeout(()=>{if(pend==='prf_'+formId){pend=null;if(V==='proc')render()}},4000);
   return;
  }
  pend=null;
+ if(hasReceivedParts){
+  const kept=(f.items||[]).filter(x=>rowRecv(x)>0);
+  const closedCnt=(f.items||[]).length-kept.length;
+  kept.forEach(x=>{
+   const rv=rowRecv(x);
+   if(x.orderedQty===undefined&&Number(x.qty)!==rv)x.orderedQty=Number(x.qty);
+   x.qty=rv;
+   x.received=true;
+   syncRowReceipt(x);
+  });
+  f.items=kept;
+  f.completedDate=today();
+  f.completedTime=wibTime();
+  if(!Array.isArray(S.reqArchive))S.reqArchive=[];
+  S.reqArchive.unshift(f);
+  S.reqForms=(S.reqForms||[]).filter(x=>x.id!==formId);
+  if(openFormId===formId)openFormId=S.reqForms[0]?.id||null;
+  openArchId=f.id;
+  save();
+  renderNav();
+  render();
+  toast(`Form ${f.docNo}: ${closedCnt?closedCnt+' item sisa ditutup, ':''}${kept.length} item yang sudah diterima disimpan ke Arsip PR.`);
+  return;
+ }
  S.reqForms=(S.reqForms||[]).filter(x=>x.id!==formId);
  if(openFormId===formId)openFormId=S.reqForms[0]?.id||null;
  save();
@@ -3380,7 +3575,7 @@ function commitOpnameQueue(){
   if(diff!==0){
    it.stock=actual;
    S.tx.push({
-    id:uid(),date:x.date||today(),time:wibTime(),item:it.id,type:diff>0?'in':'out',
+    id:uid(),date:x.date||today(),time:wibTime(),item:it.id,sku:it.sku,name:it.name,unit:it.unit,type:diff>0?'in':'out',
     qty:r3(Math.abs(diff)),pic:x.pic.trim(),by:x.by||currentUser,isAdj:true,isOpname:true,
     note:'Penyesuaian Stock Opname'+(rec.note?': '+rec.note:'')
    });
@@ -3423,7 +3618,7 @@ function printStockOpnameSheet(){
   <td>${esc(it.cat||'-')}</td><td>${esc(it.loc||'-')}</td><td class="c">${esc(it.unit||'pcs')}</td>
   <td class="num">${num(it.stock)}</td><td class="write"></td><td class="write"></td><td class="write"></td>
  </tr>`).join('');
- w.document.write(`<!DOCTYPE html><html lang="id"><head><meta charset="utf-8"><title>Form Perbandingan Stock Opname</title><style>
+ w.document.write(`<!DOCTYPE html><html lang="id"><head><meta charset="utf-8"><title>Form-Perbandingan-Stock-Opname-${today()}</title><style>
  @page{size:A4 landscape;margin:10mm}*{box-sizing:border-box}body{font:10px/1.35 Arial,sans-serif;color:#172033;margin:0}
  h1{font-size:17px;margin:0 0 3px;text-transform:uppercase}.sub{font-size:10px;color:#475569;margin:0}
  .head{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #334155;padding-bottom:8px;margin-bottom:9px}
@@ -3445,8 +3640,7 @@ function printStockOpnameSheet(){
 
 /** Mencari barang dari teks pilihan opname (cocok SKU, nama, atau "SKU · Nama"). */
 function findOpItem(v){
- v=String(v||'').trim().toLowerCase();
- return S.items.find(i=>(i.sku+' · '+i.name).toLowerCase()===v||i.sku.toLowerCase()===v||i.name.toLowerCase()===v)||null;
+ return findItem(v);
 }
 
 /** Mengisi otomatis kolom stok sistem & petunjuk saat barang dipilih. */
@@ -3625,7 +3819,6 @@ function openExportDialog(){
 function runExport(){
  const f=$('#exp_from').value,t=$('#exp_to').value,hide=$('#exp_hide').checked;
  if(f&&t&&f>t){updExpHint();return}
- let rows=mutasiRows(f,t,hide);
  const w=window.open('','_blank');
  if(!w)return toast('Izinkan pop-up browser untuk membuat PDF');
  closeExportDialog();
@@ -3636,11 +3829,14 @@ function runExport(){
 /** Baris laporan mutasi (stok awal, masuk, keluar, sisa) per barang pada periode. Dipakai ekspor Excel dan cetak PDF. */
 function mutasiRows(from,to,hideIdle){
  const inRange=x=>(!from||x.date>=from)&&(!to||x.date<=to);
+ const isInitTx=x=>Boolean(x.isInit||/^Stok awal\b/i.test(String(x.note||'')));
  const sum=(arr,ty)=>arr.filter(x=>x.type===ty).reduce((s,x)=>s+(Number(x.qty)||0),0);
  let rows=filteredInventoryItems().map(i=>{
   const tx=S.tx.filter(x=>x.item===i.id);
   const after=to?tx.filter(x=>x.date>to):[];
-  const masuk=r3(sum(tx.filter(x=>inRange(x)&&!x.isInit&&x.note!=='Stok awal'),'in'));
+  // Bila tanggal mulai (from) ditentukan dan barang baru didaftarkan pada periode [from, to],
+  // stok awalnya terjadi di dalam periode sehingga masuk ke Jumlah Masuk (dan Stok Awal sebelum periode = 0).
+  const masuk=r3(sum(tx.filter(x=>inRange(x)&&(Boolean(from)||!isInitTx(x))),'in'));
   const keluar=r3(sum(tx.filter(inRange),'out'));
   const ending=Math.max(0,r3((Number(i.stock)||0)-sum(after,'in')+sum(after,'out')));
   const opening=Math.max(0,r3(ending-masuk+keluar));
@@ -3653,6 +3849,7 @@ function mutasiRows(from,to,hideIdle){
 function runExcelExport(){
  const f=$('#exp_from').value,t=$('#exp_to').value,hide=$('#exp_hide').checked;
  if(f&&t&&f>t){updExpHint();return}
+ const rows=mutasiRows(f,t,hide);
  const fl=[F.cat&&'Kategori: '+F.cat,F.st&&'Status: '+F.st,F.q&&'Pencarian: '+F.q].filter(Boolean).join(' | ');
  // SpreadsheetML requires Styles before Worksheet; also remove XML-illegal control characters.
  const escXml=v=>String(v??'').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g,'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&apos;');
@@ -3679,7 +3876,8 @@ function printInventoryReport(w,from,to,hideIdle){
  if(F.q)fl.push('Pencarian: "'+F.q+'"');
  const headers=['No','Kode','Nama Suku Cadang','Lokasi','Stock Awal','Jumlah Masuk','Jumlah Keluar','Sisa Stock','Satuan'];
  const body=rows.map((r,n)=>'<tr><td class="c">'+(n+1)+'</td><td>'+esc(r.i.sku)+'</td><td>'+esc(r.i.name)+'</td><td>'+esc(r.i.loc)+'</td><td class="num">'+num(r.opening)+'</td><td class="num">'+num(r.masuk)+'</td><td class="num">'+num(r.keluar)+'</td><td class="num"><b>'+num(r.ending)+'</b></td><td>'+esc(r.i.unit)+'</td></tr>').join('');
- w.document.write(`<!DOCTYPE html><html lang="id"><head><meta charset="utf-8"><title> </title><style>
+ const pdfTitle='Laporan-Mutasi-Sparepart-'+((from||to)?((from||'awal')+'_sd_'+(to||'sekarang')):today());
+ w.document.write(`<!DOCTYPE html><html lang="id"><head><meta charset="utf-8"><title>${esc(pdfTitle)}</title><style>
  @page{size:A4 landscape;margin:0}*{box-sizing:border-box}body{font:12px Arial,sans-serif;color:#202938;margin:0;padding:14mm}
  h1{font-size:19px;margin:0 0 5px}p{font-size:10px;color:#5d6878;margin:0 0 6px}p.per{font-size:13px;color:#202938;font-weight:700;margin:0 0 6px}p.note{margin-bottom:14px;font-style:italic}
  table{width:100%;border-collapse:collapse}th,td{border:1px solid #cbd3df;padding:8px 10px;text-align:left}th{background:#eef2f7;font-weight:700}td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}td.c,th.c{text-align:center;width:38px}
@@ -3710,7 +3908,7 @@ function expCSV(w){
   r=(S.pics||[]).map(p=>[p.name,p.title||'',p.active===false?'nonaktif':'aktif']);
  }else{
   h=['tanggal','waktu_wib','sku','barang','jenis','jumlah','satuan','pic','jabatan_pic','diinput_oleh','catatan'];
-  r=S.tx.map(t=>{const i=findById(t.item)||{};return [t.date,t.time||'',i.sku||'',i.name||'',t.type==='in'?'masuk':'keluar',t.qty,i.unit||'',t.pic||'',t.picTitle||'',t.by||'',t.note]});
+  r=S.tx.map(t=>[t.date,t.time||'',txSku(t)==='-'?'':txSku(t),txName(t),t.type==='in'?'masuk':'keluar',t.qty,txUnit(t),t.pic||'',t.picTitle||'',t.by||'',t.note]);
  }
  dl((w==='items'?'master-barang-':w==='pics'?'master-pic-':'riwayat-transaksi-')+today()+'.csv','\ufeff'+[h,...r].map(a=>a.map(csvc).join(';')).join('\r\n'),'text/csv');
 }
@@ -3738,13 +3936,26 @@ function cleanImport(o){
  const sid=v=>String(v??'').replace(/[^A-Za-z0-9_-]/g,'');
  const objs=a=>(Array.isArray(a)?a:[]).filter(x=>x&&typeof x==='object');
  const toN=v=>{const n=Number(v);return isFinite(n)?n:0};
- const lines=f=>objs(f.items).map(x=>({...x,id:sid(x.id)||uid(),itemId:sid(x.itemId),qty:toN(x.qty)}));
- const items=objs(o.items).map(i=>({...i,id:sid(i.id)||uid(),sku:String(i.sku??''),name:String(i.name??''),stock:toN(i.stock),min:toN(i.min)}));
- const tx=objs(o.tx).filter(t=>t.type==='in'||t.type==='out').map(t=>({...t,id:sid(t.id)||uid(),item:sid(t.item),qty:toN(t.qty)}));
- const reqForms=objs(o.reqForms).map(f=>({...f,id:sid(f.id)||uid(),items:lines(f)}));
- const reqArchive=objs(o.reqArchive).map(f=>({...f,id:sid(f.id)||uid(),items:lines(f)}));
- const reqs=objs(o.reqs).map(r=>({...r,id:sid(r.id)||uid(),itemId:sid(r.itemId),qty:toN(r.qty)}));
- const opnames=objs(o.opnames).map(x=>({...x,id:sid(x.id)||uid(),itemId:sid(x.itemId),systemQty:toN(x.systemQty),actualQty:toN(x.actualQty),diff:toN(x.diff)}));
+ const nonNegative=(v,label)=>{const n=toN(v);if(n<0)throw new Error(label+' tidak boleh negatif.');return n};
+ const lines=(f,scope)=>objs(f.items).map((x,index)=>{
+  const where=scope+' item ke-'+(index+1),row={...x,id:sid(x.id)||uid(),itemId:sid(x.itemId),qty:nonNegative(x.qty,'Jumlah pesanan pada '+where)};
+  if(x.stockSnapshot!==undefined)row.stockSnapshot=nonNegative(x.stockSnapshot,'Stok snapshot pada '+where);
+  if(x.recvQty!==undefined)row.recvQty=nonNegative(x.recvQty,'Jumlah diterima pada '+where);
+  if(Array.isArray(x.parts)||x.parts&&typeof x.parts==='object'){
+   const parts=Array.isArray(x.parts)?x.parts:Object.keys(x.parts).sort((a,b)=>a-b).map(k=>x.parts[k]).filter(Boolean);
+   row.parts=parts.map((part,partIndex)=>{
+    if(!part||typeof part!=='object')throw new Error('Data penerimaan pada '+where+' tidak valid.');
+    return {...part,qty:nonNegative(part.qty,'Jumlah penerimaan ke-'+(partIndex+1)+' pada '+where)};
+   });
+  }
+  return row;
+ });
+ const items=objs(o.items).map((i,index)=>({...i,id:sid(i.id)||uid(),sku:String(i.sku??''),name:String(i.name??''),stock:nonNegative(i.stock,'Stok barang ke-'+(index+1)),min:nonNegative(i.min,'Stok minimum barang ke-'+(index+1))}));
+ const tx=objs(o.tx).filter(t=>t.type==='in'||t.type==='out').map((t,index)=>({...t,id:sid(t.id)||uid(),item:sid(t.item),qty:nonNegative(t.qty,'Jumlah transaksi ke-'+(index+1))}));
+ const reqForms=objs(o.reqForms).map((f,index)=>({...f,id:sid(f.id)||uid(),items:lines(f,'Form Request ke-'+(index+1))}));
+ const reqArchive=objs(o.reqArchive).map((f,index)=>({...f,id:sid(f.id)||uid(),items:lines(f,'Arsip Request ke-'+(index+1))}));
+ const reqs=objs(o.reqs).map((r,index)=>({...r,id:sid(r.id)||uid(),itemId:sid(r.itemId),qty:nonNegative(r.qty,'Jumlah draft Request ke-'+(index+1)),...(r.stockSnapshot!==undefined?{stockSnapshot:nonNegative(r.stockSnapshot,'Stok snapshot draft Request ke-'+(index+1))}:{})}));
+ const opnames=objs(o.opnames).map((x,index)=>({...x,id:sid(x.id)||uid(),itemId:sid(x.itemId),systemQty:nonNegative(x.systemQty,'Stok sistem opname ke-'+(index+1)),actualQty:nonNegative(x.actualQty,'Stok fisik opname ke-'+(index+1)),diff:toN(x.diff)}));
  const pics=objs(o.pics).filter(p=>p.name).map(p=>({...p,id:sid(p.id)||uid()}));
  const images=objs(o.images).filter(x=>sid(x.id)&&IMG_RE.test(String(x.data||''))).map(x=>({...x,id:sid(x.id),data:String(x.data)}));
  return {...o,items,tx,reqs,reqForms,reqArchive,opnames,pics,images,meta:o.meta&&typeof o.meta==='object'?o.meta:{}};
@@ -3760,7 +3971,28 @@ function doImport(){
   if(isJ){const o=cleanImport(JSON.parse(rd.result));dl('cadangan-sebelum-impor-'+today()+'.json',JSON.stringify(S,null,2),'application/json');S={items:o.items,tx:o.tx,reqs:Array.isArray(o.reqs)?o.reqs:[],reqForms:Array.isArray(o.reqForms)?o.reqForms:[],reqArchive:Array.isArray(o.reqArchive)?o.reqArchive:[],opnames:Array.isArray(o.opnames)?o.opnames:[],images:Array.isArray(o.images)?o.images:[],pics:Array.isArray(o.pics)?o.pics.filter(p=>p&&p.name).map(p=>({...p,id:p.id||uid(),name:String(p.name).trim(),title:p.title||'',active:p.active!==false})):[],meta:o.meta&&typeof o.meta==='object'?o.meta:{}};
    // Cadangan lama (sebelum ada Master PIC): bentuk daftar PIC dari riwayat barang keluar.
    if(!S.pics.length){const old=[...new Set(S.tx.filter(t=>t.type==='out'&&t.pic).map(t=>t.pic))];S.pics=old.map((name,i)=>({id:'PIC-'+(i+1),name,title:'Jabatan belum diisi',active:true,createdBy:'migrasi'}));}
-   save();toast('Cadangan dipulihkan: '+S.items.length+' barang, '+S.pics.length+' PIC');go('dash')}
+   // Bersihkan antrean pemeriksaan & state UI sementara agar tidak mengacu pada id data sebelum impor.
+   TXQ.in=[];TXQ.out=[];OPQ=[];
+   openFormId=S.reqForms[0]?.id||null;openArchId=null;openOpnId=null;
+   rcvPic='';rcvDraft={};editId=null;editPicId=null;pend=null;
+   preItem='';preReqItem='';preReqQty='';
+   closeChangePw();closeItemDlg();
+   save();
+   // Validasi ulang sesi bila yang melakukan impor adalah akun PIC (bukan akun bawaan).
+   if(currentPicId){
+    const pic=(S.pics||[]).find(x=>x.id===currentPicId&&x.username&&x.passHash&&x.active!==false);
+    if(!pic){
+     toast('Cadangan dipulihkan ('+S.items.length+' barang, '+S.pics.length+' PIC). Akun PIC sesi ini tidak ditemukan/nonaktif di data baru — silakan login kembali.');
+     doLogout();
+     return;
+    }
+    currentUser=picRole(pic);currentUsername=pic.username;
+    const lbl='PIC: '+pic.name+(pic.title?' ('+pic.title+')':'')+' · '+roleLabel(currentUser);
+    $('#currentUserBadge').innerHTML=`<span>👤 ${esc(lbl)}</span>`;
+    authUi();try{window.mimsPresenceSync&&window.mimsPresenceSync()}catch(e){}
+   }
+   renderNav();
+   toast('Cadangan dipulihkan: '+S.items.length+' barang, '+S.pics.length+' PIC');go(homeTab())}
   else{const rows=parseCSV(rd.result),h=(rows.shift()||[]).map(x=>x.trim().toLowerCase());
    const ix=k=>h.indexOf(k);
    if(ix('sku')<0&&ix('nama')>=0&&ix('jabatan')>=0){
@@ -3773,21 +4005,26 @@ function doImport(){
     save();toast(pa+' PIC baru ditambahkan, '+pu+' PIC diperbarui');go('pic');return}
    if(ix('sku')<0||ix('nama')<0)throw 0;let add=0,upd=0;
    rows.forEach(a=>{const g=k=>ix(k)<0?'':(a[ix(k)]||'').trim();const sku=g('sku');if(!sku||!g('nama'))return;
-    const o={sku,name:g('nama'),cat:g('kategori')||'Umum',loc:g('lokasi'),unit:g('satuan')||'pcs',stock:r3(Math.max(0,idNum(g('stok')))),min:r3(Math.max(0,idNum(g('minimum')))),sup:g('supplier')};
-    const e=S.items.find(i=>i.sku===sku);
+    const skuKey=sku.toLowerCase();
+    const e=S.items.find(i=>String(i.sku||'').trim().toLowerCase()===skuKey);
+    const o={sku:e?(e.sku||sku):sku,name:g('nama'),cat:g('kategori')||'Umum',loc:g('lokasi'),unit:g('satuan')||'pcs',stock:r3(Math.max(0,idNum(g('stok')))),min:r3(Math.max(0,idNum(g('minimum')))),sup:g('supplier')};
     if(e){
      const diff=r3(o.stock-(Number(e.stock)||0));
      Object.assign(e,o);delete e.price;
-     if(diff!==0)S.tx.push({id:uid(),date:today(),time:wibTime(),item:e.id,type:diff>0?'in':'out',qty:r3(Math.abs(diff)),pic:actor(),by:currentUser,isAdj:true,note:'Update stok via Import CSV'});
+     syncActiveItemSnapshots(e);
+     if(diff!==0)S.tx.push({id:uid(),date:today(),time:wibTime(),item:e.id,sku:e.sku,name:e.name,unit:e.unit,type:diff>0?'in':'out',qty:r3(Math.abs(diff)),pic:actor(),by:currentUser,isAdj:true,note:'Update stok via Import CSV'});
      upd++;
     }else{
      const n={id:uid(),...o,createdAt:new Date().toISOString()};
      S.items.push(n);
-     if(n.stock>0)S.tx.push({id:uid(),date:today(),time:wibTime(),item:n.id,type:'in',qty:n.stock,pic:actor(),by:currentUser,note:'Stok awal (Import CSV)',isInit:true});
+     if(n.stock>0)S.tx.push({id:uid(),date:today(),time:wibTime(),item:n.id,sku:n.sku,name:n.name,unit:n.unit,type:'in',qty:n.stock,pic:actor(),by:currentUser,note:'Stok awal (Import CSV)',isInit:true});
      add++;
     }});
    save();toast(add+' barang baru ditambahkan, '+upd+' barang diperbarui');go('list')}
- }catch(e){toast('Format file tidak sesuai! Gunakan Contoh File Import (.csv)')}};
+ }catch(e){
+  if(e instanceof Error&&e.message){console.error('[MIMS] Import gagal:',e);toast('Import gagal: '+e.message)}
+  else toast('Format file tidak sesuai! Gunakan Contoh File Import (.csv)');
+ }};
  rd.readAsText(f);
 }
 

@@ -96,11 +96,12 @@ main{max-width:none;margin:0 0 0 256px;padding:30px clamp(18px,3vw,42px) 48px;mi
 /* Efek Animasi Fade In & Fade Out Tab */
 @keyframes fadeIn{
  from{opacity:0;transform:translateY(5px)}
- to{opacity:1;transform:translateY(0)}
+ to{opacity:1;transform:none}
 }
 .tab-content{
  animation: fadeIn .25s ease-out forwards;
 }
+.tab-content:has(.fancy-select.is-open,.fancy-autocomplete.is-open){animation:none;opacity:1;transform:none}
 
 /* ======================================================================
    BAGIAN 6: KOMPONEN UMUM
@@ -138,10 +139,9 @@ input:focus,select:focus{border-color:var(--ac)}
 .fancy-select-chevron{flex-shrink:0;line-height:1;transition:transform .2s ease}
 .fancy-select.is-open .fancy-select-chevron{transform:rotate(180deg)}
 .fancy-autocomplete{position:relative;display:inline-block;max-width:100%;min-width:0;vertical-align:middle}
-.fancy-select-menu,.fancy-suggestion-menu{position:absolute;top:calc(100% + 4px);left:0;z-index:1400;max-height:0;overflow:hidden;padding:0;border:1px solid var(--bd);border-radius:10px;background:var(--sf);color:var(--tx);box-shadow:0 12px 32px rgba(0,0,0,.24);opacity:0;visibility:hidden;pointer-events:none;transform:translateY(-7px);transform-origin:top;transition:max-height .24s ease,padding .24s ease,opacity .18s ease,transform .2s ease,visibility 0s linear .24s}
-.fancy-select.is-open .fancy-select-menu,.fancy-autocomplete.is-open .fancy-suggestion-menu{max-height:320px;max-height:min(50vh,320px);overflow-y:auto;padding:4px;opacity:1;visibility:visible;pointer-events:auto;transform:translateY(0);transition:max-height .24s ease,padding .24s ease,opacity .18s ease,transform .2s ease,visibility 0s}
-.fancy-select.align-right .fancy-select-menu,.fancy-autocomplete.align-right .fancy-suggestion-menu{left:auto;right:0}
-.fancy-select.opens-up .fancy-select-menu,.fancy-autocomplete.opens-up .fancy-suggestion-menu{top:auto;bottom:calc(100% + 4px);transform:translateY(7px);transform-origin:bottom}
+.fancy-select-menu,.fancy-suggestion-menu{position:fixed;top:0;left:0;z-index:1500;max-height:0;overflow:hidden;padding:0;border:1px solid var(--bd);border-radius:10px;background:var(--sf);color:var(--tx);box-shadow:0 12px 32px rgba(0,0,0,.28);opacity:0;visibility:hidden;pointer-events:none;transform:translateY(-7px);transform-origin:top;transition:max-height .24s ease,padding .24s ease,opacity .18s ease,transform .2s ease,visibility 0s linear .24s}
+.fancy-select.is-open .fancy-select-menu,.fancy-autocomplete.is-open .fancy-suggestion-menu{max-height:320px;max-height:var(--fancy-max-h,min(50vh,320px));overflow-y:auto;padding:4px;opacity:1;visibility:visible;pointer-events:auto;transform:translateY(0);transition:max-height .24s ease,padding .24s ease,opacity .18s ease,transform .2s ease,visibility 0s}
+.fancy-select.opens-up .fancy-select-menu,.fancy-autocomplete.opens-up .fancy-suggestion-menu{transform:translateY(7px);transform-origin:bottom}
 .fancy-select.opens-up.is-open .fancy-select-menu,.fancy-autocomplete.opens-up.is-open .fancy-suggestion-menu{transform:translateY(0)}
 .fancy-select-option,.fancy-suggestion-option{display:block;width:100%;min-height:38px;padding:8px 10px;border:0;border-radius:7px;background:transparent;color:var(--tx);font:inherit;text-align:left;white-space:normal;cursor:pointer}
 .fancy-select-option:hover,.fancy-select-option[aria-selected="true"],.fancy-suggestion-option:hover{background:var(--ac2)}

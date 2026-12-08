@@ -31,7 +31,7 @@
  let lastP=null;                    // snapshot Firebase terakhir (sudah diurai)
  const base={}, seq={}, rewrite={}; // base[c]: Map kunci->hash | seq[c]: Map kunci->nomor urut | rewrite[c]: tulis ulang node (migrasi)
  COLS.forEach(c=>{base[c]=new Map();seq[c]=new Map();rewrite[c]=false});
- let timer=null, baseTimer=null, pushing=false, again=false, renderWait=false;
+ let timer=null, baseTimer=null, pushing=false, again=false, renderWait=false, savingRemote=false;
 
  /* ---------- Util ---------- */
  const clone=x=>JSON.parse(JSON.stringify(x));
@@ -219,9 +219,74 @@
  }
 
  /* ---------- Merge tiga arah ---------- */
+ const CORE_GUARD=['items','tx','pics']; // koleksi inti permanen (bukan antrean kerja sementara seperti reqs / reqForms)
+ const r3n=n=>Math.round((Number(n)||0)*1000)/1000;
+ const txSignedQty=t=>{
+  if(!t||t.isInit)return 0;
+  const q=Number(t.qty)||0;
+  if(!q)return 0;
+  return t.type==='in'?q:(t.type==='out'?-q:0);
+ };
+
+ /** Merapikan nomor dokumen PR (PR-MNT/YYYYMMDD/NN) yang bentrok akibat pembuatan PR bersamaan di beberapa perangkat. */
+ function dedupePrDocNos(){
+  const arch=Array.isArray(S.reqArchive)?S.reqArchive:[];
+  const forms=Array.isArray(S.reqForms)?S.reqForms:[];
+  const all=[...arch,...forms].filter(f=>f&&f.docNo);
+  if(all.length<2)return false;
+  const counts=new Map();
+  all.forEach(f=>{const d=String(f.docNo);counts.set(d,(counts.get(d)||0)+1)});
+  if(![...counts.values()].some(n=>n>1))return false;
+  const archSet=new Set(arch);
+  const ordered=[...all].sort((a,b)=>{
+   const ia=archSet.has(a)?0:1, ib=archSet.has(b)?0:1;
+   if(ia!==ib)return ia-ib;
+   const ta=String(a.date||'')+' '+String(a.time||''), tb=String(b.date||'')+' '+String(b.time||'');
+   if(ta!==tb)return ta<tb?-1:1;
+   return String(a.id||'')<String(b.id||'')?-1:(String(a.id||'')>String(b.id||'')?1:0);
+  });
+  const used=new Set([...counts.entries()].filter(([,n])=>n===1).map(([d])=>d));
+  const kept=new Set();
+  let changed=false;
+  ordered.forEach(f=>{
+   const cur=String(f.docNo);
+   if(counts.get(cur)===1)return;
+   if(!kept.has(cur)){kept.add(cur);used.add(cur);return}
+   const m=cur.match(/^(PR-MNT\/\d{8}\/)(\d+)$/);
+   let next='';
+   if(m){
+    let n=(parseInt(m[2],10)||0)+1;
+    const pad=Math.max(2,m[2].length);
+    next=m[1]+String(n).padStart(pad,'0');
+    while(used.has(next)){n++;next=m[1]+String(n).padStart(pad,'0')}
+   }else{
+    let n=2;
+    next=cur+'-'+n;
+    while(used.has(next)){n++;next=cur+'-'+n}
+   }
+   const oldDoc=f.docNo;
+   f.docNo=next;
+   used.add(next);
+   changed=true;
+   if(Array.isArray(S.tx)&&Array.isArray(f.items)){
+    const txIds=new Set();
+    f.items.forEach(x=>{
+     if(x&&x.txId)txIds.add(x.txId);
+     if(x&&Array.isArray(x.parts))x.parts.forEach(p=>{if(p&&p.txId)txIds.add(p.txId)});
+    });
+    if(txIds.size){
+     S.tx.forEach(t=>{if(t&&txIds.has(t.id)&&typeof t.note==='string'&&t.note.includes(oldDoc))t.note=t.note.replace(oldDoc,next)});
+    }
+   }
+  });
+  return changed;
+ }
+
  /** Menggabungkan snapshot Firebase ke S per record. Hasil: {adopted, pushNeeded}. */
- function merge(P,cs=MAINC){
+ function merge(P,cs=MAINC,canReconcileStock=true){
   let adopted=false, pushNeeded=false;
+  const itemLocalChanged=new Set();
+  const remoteTxDelta=new Map();
   cs.forEach(c=>{
    const R=P.maps[c], L=localMap(c), B=base[c];
    R.forEach((r,k)=>{seq[c].set(k,r.i)});
@@ -234,12 +299,25 @@
     else if(lc&&!rc)pushNeeded=true;                      // hanya lokal berubah
     else if(lc&&rc){                                      // keduanya berubah
      if(l===r){if(l===undefined)B.delete(k);else B.set(k,l)}   // hasilnya sama
-     else pushNeeded=true;                                // beda: lokal menang
+     else pushNeeded=true;                                // beda: lokal menang (stok direkonsiliasi di bawah)
     }
+    if(c==='items'&&lc&&L.has(k))itemLocalChanged.add(k);
    });
    if(take.length){
     take.forEach(k=>{
      const r=R.get(k);
+     if(c==='tx'&&canReconcileStock){
+      const oldTx=L.has(k)?L.get(k).rec:null;
+      const newTx=r?r.rec:null;
+      if(oldTx){
+       const d=-txSignedQty(oldTx);
+       if(d&&oldTx.item)remoteTxDelta.set(oldTx.item,r3n((remoteTxDelta.get(oldTx.item)||0)+d));
+      }
+      if(newTx){
+       const d=txSignedQty(newTx);
+       if(d&&newTx.item)remoteTxDelta.set(newTx.item,r3n((remoteTxDelta.get(newTx.item)||0)+d));
+      }
+     }
      if(r){L.set(k,{rec:clone(r.rec),h:r.h});B.set(k,r.h)}
      else{L.delete(k);B.delete(k);seq[c].delete(k)}
     });
@@ -247,6 +325,23 @@
     adopted=true;
    }
   });
+  // Rekonsiliasi stok: bila suatu barang juga berubah di lokal, terapkan selisih transaksi baru/batal dari perangkat lain agar mutasi stok tidak saling menimpa.
+  if(canReconcileStock&&remoteTxDelta.size&&itemLocalChanged.size&&Array.isArray(S.items)){
+   remoteTxDelta.forEach((delta,itemId)=>{
+    if(!delta)return;
+    if(!itemLocalChanged.has(encKey(itemId)))return;
+    const it=S.items.find(x=>String(x.id)===String(itemId));
+    if(!it)return;
+    it.stock=Math.max(0,r3n((Number(it.stock)||0)+delta));
+    adopted=true;
+    pushNeeded=true;
+   });
+  }
+  // Rekonsiliasi nomor dokumen Form PR bila dua perangkat membuat nomor urut yang sama secara bersamaan.
+  if(cs.includes('reqForms')&&dedupePrDocNos()){
+   adopted=true;
+   pushNeeded=true;
+  }
   return {adopted,pushNeeded};
  }
 
@@ -255,15 +350,18 @@
   const rEmpty=!cs.some(c=>P.maps[c].size>0);
   cs.forEach(c=>{if(P.legacy[c])rewrite[c]=true});
   if(hasBase){
-   // Penjaga: bila data lokal tampak hilang (mis. data contoh menggantikan data rusak), pulihkan dari Firebase.
-   cs.forEach(c=>{
-    const L=localMap(c),B=base[c];let miss=0;
-    B.forEach((h,k)=>{if(!L.has(k))miss++});
-    if(B.size>=10&&miss/B.size>0.5){
-     L.forEach((v,k)=>B.set(k,v.h));B.forEach((h,k)=>{if(!L.has(k))B.delete(k)});
-     try{toast('Data lokal tidak lengkap, dipulihkan dari Firebase')}catch(e){}
-    }
-   });
+   // Penjaga: bila data lokal tampak hilang karena kerusakan penyimpanan (bukan perubahan sengaja / antrean sementara), pulihkan dari Firebase.
+   if(lsGet(DIRTY_KEY)!=='1'){
+    cs.forEach(c=>{
+     if(!CORE_GUARD.includes(c))return;
+     const L=localMap(c),B=base[c];let miss=0;
+     B.forEach((h,k)=>{if(!L.has(k))miss++});
+     if(B.size>=10&&miss/B.size>0.5){
+      L.forEach((v,k)=>B.set(k,v.h));B.forEach((h,k)=>{if(!L.has(k))B.delete(k)});
+      try{toast('Data lokal tidak lengkap, dipulihkan dari Firebase')}catch(e){}
+     }
+    });
+   }
    return;
   }
   if(rEmpty)return;                                   // Firebase kosong: semua data lokal dianggap baru -> diunggah
@@ -279,11 +377,17 @@
  /** Payload lama (mims/payload) berisi data MIMS yang valid? */
  const validPayload=v=>!!(v&&typeof v==='object'&&Array.isArray(v.items)&&Array.isArray(v.tx));
 
+ function saveRemote(){
+  savingRemote=true;
+  try{save({fromRemote:true})}finally{savingRemote=false}
+ }
+
  function onSnap(snap){
   errMsg='';
   const raw=snap.val();
   let P=parseRemote(raw), fromPayload=false;
   const first=!ready;
+  const canReconcile=hasBase||!first;
   if(first&&!hasBase&&!MAINC.some(c=>P.maps[c].size>0)&&raw&&validPayload(raw.payload)){
    P=parseRemote(raw.payload);fromPayload=true;       // migrasi dari mims/payload
    MAINC.forEach(c=>{rewrite[c]=true});               // tulis koleksi utama ke format per-record (images menyusul lewat jalurnya)
@@ -291,8 +395,8 @@
   lastP=P;
   if(first){prepareFirst(P);ready=true}
   if(first)dlog('Sinkron awal','snapshot pertama diterima');
-  const r=merge(P);
-  if(r.adopted){save();refreshUI();if(!first)try{toast('Data diperbarui dari perangkat lain')}catch(e){}}
+  const r=merge(P,MAINC,canReconcile);
+  if(r.adopted){saveRemote();refreshUI();if(!first)try{toast('Data diperbarui dari perangkat lain')}catch(e){}}
   if(fromPayload)try{toast('Data dari mims/payload dipindahkan ke format per-record')}catch(e){}
   if(r.pushNeeded||cols().some(c=>rewrite[c]))schedulePush(first?0:400);
   scheduleSaveBase();
@@ -376,7 +480,7 @@
 
  /** Dipanggil save() setiap data berubah. */
  window.mimsFbPush=function(){
-  if(!bootDone)return;                              // save() saat boot (data contoh/migrasi) bukan perubahan pengguna
+  if(!bootDone||savingRemote)return;                // save() saat boot atau adopsi snapshot remote bukan perubahan lokal
   lsSet(DIRTY_KEY,'1');
   if(ready)schedulePush(400);
   refreshStatus();
@@ -539,8 +643,9 @@
   if(first){imgReady=true;prepareFirst(P,['images'])}
   if(lastP)lastP.maps.images=P.maps.images;           // buildUpdates() memakai lastP untuk mendeteksi node kosong
   const r=merge(P,['images']);
-  if(r.adopted){save();refreshUI();if(!first)try{toast('Gambar diperbarui dari perangkat lain')}catch(e){}}
+  if(r.adopted){saveRemote();refreshUI();if(!first)try{toast('Gambar diperbarui dari perangkat lain')}catch(e){}}
   if(r.pushNeeded||rewrite.images)schedulePush(first?0:400);
+  else if(first&&lsGet(DIRTY_KEY)==='1')schedulePush(0);
   scheduleSaveBase();
   refreshStatus();
  }
