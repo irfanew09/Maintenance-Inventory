@@ -88,17 +88,19 @@ function toast(m){
 }
 
 /**
- * Mengunduh teks sebagai file (Blob + tautan sementara).
+ * Mengunduh teks atau data biner (Uint8Array) sebagai file (Blob + tautan sementara).
  * @param n nama file, t isi file, m tipe MIME. Dipakai semua fitur export.
  */
 function dl(n,t,m){
  try{
+  const url=URL.createObjectURL(new Blob([t],{type:m}));
   const a=document.createElement('a');
-  a.href=URL.createObjectURL(new Blob([t],{type:m}));
+  a.href=url;
   a.download=n;
   document.body.appendChild(a);
   a.click();
   a.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),10000);
   toast('File '+n+' berhasil diunduh');
  }catch(e){toast('Unduhan tidak didukung di lingkungan ini')}
 }
@@ -1507,11 +1509,13 @@ const tblSearch=debounce(()=>{if(V!=='list'||!$('#tb'))return;TBL_LIM=TBL_PAGE;d
 function tblFilter(){TBL_LIM=TBL_PAGE;drawTable()}
 function tblMore(){TBL_LIM+=TBL_PAGE;drawTable()}
 function drawTable(){
+ const tb=$('#tb'),cnt=$('#cnt');
+ if(!tb)return;
  const canTab=t=>ACCOUNTS[currentUser].tabs.includes(t);   // tombol aksi hanya tampil bila peran punya menu terkait
  let r=filteredInventoryItems();
  const hasImg=new Set((S.images||[]).map(x=>x.id));
  const shown=r.length>TBL_LIM?r.slice(0,TBL_LIM):r;
- $('#tb').innerHTML=shown.map(i=>{
+ tb.innerHTML=shown.map(i=>{
   const notifOn=i.notify!==false;
   return `<tr><td><b>${esc(i.sku)}</b></td><td><button type="button" class="lnk" title="Klik untuk melihat gambar & detail" onclick="openItemDlg('${i.id}')">${esc(i.name)}</button>${hasImg.has(i.id)?' <span title="Ada gambar">📷</span>':''}${i.sup?`<small>Supplier: ${esc(i.sup)}</small>`:''}${!notifOn?`<small style="color:var(--wa)">🔕 Notifikasi & Auto-Request Nonaktif</small>`:''}</td><td>${esc(i.cat)}</td><td>${esc(i.loc)}</td><td class="r"><b>${num(i.stock)}</b> ${esc(i.unit)}${pendQty(i.id)>0?`<small>+${num(pendQty(i.id))} dalam PR</small>`:''}</td><td class="r">${num(i.min)}</td><td>${badge(i)}</td>
   <td class="c">
@@ -1528,8 +1532,8 @@ function drawTable(){
    <button class="btn s d" onclick="delItem('${i.id}')">${pend===i.id?'Yakin?':'Hapus'}</button>`:''}
   </div></td></tr>`;
  }).join('')||'<tr><td colspan="10" class="mt">Tidak ada data yang cocok dengan filter</td></tr>';
- if(shown.length<r.length)$('#tb').insertAdjacentHTML('beforeend',`<tr><td colspan="10" class="c"><button class="btn s" onclick="tblMore()">Tampilkan ${Math.min(TBL_PAGE,r.length-shown.length)} lagi (${shown.length} dari ${r.length})</button></td></tr>`);
- $('#cnt').textContent=shown.length<r.length?('Menampilkan '+shown.length+' dari '+r.length+' item yang cocok (total '+S.items.length+' item)'):(r.length+' dari '+S.items.length+' item ditampilkan');
+ if(shown.length<r.length)tb.insertAdjacentHTML('beforeend',`<tr><td colspan="10" class="c"><button class="btn s" onclick="tblMore()">Tampilkan ${Math.min(TBL_PAGE,r.length-shown.length)} lagi (${shown.length} dari ${r.length})</button></td></tr>`);
+ if(cnt)cnt.textContent=shown.length<r.length?('Menampilkan '+shown.length+' dari '+r.length+' item yang cocok (total '+S.items.length+' item)'):(r.length+' dari '+S.items.length+' item ditampilkan');
 }
 
 /* ---------- Gambar sparepart ---------- */
@@ -1880,10 +1884,12 @@ function setRG(ty,k,v){RG[ty][k]=v;LIM[ty]=100;drawHist(ty)}
 
 /** Menggambar ulang toolbar (#hb) dan baris riwayat (#hrows) dari vTx(). */
 function drawHist(ty){
+ const hb=$('#hb'),hr=$('#hrows');
+ if(!hb||!hr)return;
  const d=document.createElement('div');
  d.innerHTML=vTx(ty);
- $('#hb').innerHTML=d.querySelector('#hb').innerHTML;
- $('#hrows').innerHTML=d.querySelector('#hrows').innerHTML;
+ hb.innerHTML=d.querySelector('#hb').innerHTML;
+ hr.innerHTML=d.querySelector('#hrows').innerHTML;
 }
 
 /** Membuka jendela cetak (PDF) untuk riwayat masuk/keluar pada periode terpilih. Perlu izin pop-up. */
@@ -2157,9 +2163,11 @@ function vRecent(){
 /** Menggambar ulang isi log saat filter berubah. */
 const recSearch=debounce(()=>{if(V==='tx'&&$('#recBody'))drawRecentBody()},150);   // Update 41: pencarian log menunggu pengguna berhenti mengetik
 function drawRecentBody(){
+ const rb=$('#recBody');
+ if(!rb)return;
  const d=document.createElement('div');
  d.innerHTML=vRecent();
- $('#recBody').innerHTML=d.querySelector('#recBody').innerHTML;
+ rb.innerHTML=d.querySelector('#recBody').innerHTML;
 }
 
 /* ==========================================================================
@@ -3807,7 +3815,7 @@ function openExportDialog(){
   <div id="exp_hint" style="font-size:12px;margin-top:10px"></div>
   <label class="chk-wrap" style="margin:14px 0 0;font-weight:500;color:var(--tx)"><input type="checkbox" id="exp_hide"> Sembunyikan barang tanpa pergerakan pada periode ini</label>
   <p class="mt" style="font-size:12px;margin:10px 0 0">Laporan mengikuti filter yang aktif di tabel (${n} item).</p>
-  <div class="modal-actions"><button class="btn" onclick="closeExportDialog()">Batal</button><button class="btn" onclick="runExcelExport()">📊 Export Excel</button><button class="btn p" onclick="runExport()">🖨️ Buat PDF</button></div>
+  <div class="modal-actions"><button class="btn" onclick="closeExportDialog()">Batal</button><button class="btn" onclick="runExcelExport()">📊 Export Excel (.xlsx)</button><button class="btn p" onclick="runExport()">🖨️ Buat PDF</button></div>
  </div>`;
  el.addEventListener('click',e=>{if(e.target===el)closeExportDialog()});
  document.body.appendChild(el);
@@ -3825,8 +3833,7 @@ function runExport(){
  printInventoryReport(w,f,t,hide);
 }
 
-/** Membuat laporan mutasi Daftar Suku Cadang sebagai file Excel (.xls, format SpreadsheetML). */
-/** Baris laporan mutasi (stok awal, masuk, keluar, sisa) per barang pada periode. Dipakai ekspor Excel dan cetak PDF. */
+/** Baris laporan mutasi (stok awal, masuk, keluar, sisa) per barang pada periode. Dipakai ekspor Excel (.xlsx) dan cetak PDF. */
 function mutasiRows(from,to,hideIdle){
  const inRange=x=>(!from||x.date>=from)&&(!to||x.date<=to);
  const isInitTx=x=>Boolean(x.isInit||/^Stok awal\b/i.test(String(x.note||'')));
@@ -3846,22 +3853,227 @@ function mutasiRows(from,to,hideIdle){
  return rows;
 }
 
+/** Hitung IEEE 802.3 CRC-32 untuk paket ZIP (.xlsx). */
+let _crcTbl=null;
+function crc32(u8){
+ if(!_crcTbl){
+  _crcTbl=new Uint32Array(256);
+  for(let n=0;n<256;n++){
+   let c=n;
+   for(let k=0;k<8;k++)c=(c&1)?(0xedb88320^(c>>>1)):(c>>>1);
+   _crcTbl[n]=c>>>0;
+  }
+ }
+ let crc=0xffffffff;
+ for(let i=0;i<u8.length;i++)crc=_crcTbl[(crc^u8[i])&0xff]^(crc>>>8);
+ return (crc^0xffffffff)>>>0;
+}
+
+/** Membungkus daftar {name, data} menjadi arsip ZIP standar (STORE, UTF-8) tanpa library eksternal. */
+function zipStore(entries){
+ const enc=new TextEncoder();
+ const p=wibParts();
+ const yr=Math.max(1980,Number(p.year)||2026);
+ const mo=Number(p.month)||1,dy=Number(p.day)||1;
+ const hr=(p.hour==='24'?0:Number(p.hour))||0,mn=Number(p.minute)||0,sc=Number(p.second)||0;
+ const dosDate=((yr-1980)<<9)|(mo<<5)|dy;
+ const dosTime=(hr<<11)|(mn<<5)|(sc>>1);
+ const locals=[],centrals=[];
+ let offset=0,cdSize=0;
+ entries.forEach(e=>{
+  const nb=enc.encode(e.name),db=e.data instanceof Uint8Array?e.data:enc.encode(String(e.data??''));
+  const crc=crc32(db),sz=db.length;
+  const lh=new Uint8Array(30+nb.length),lv=new DataView(lh.buffer);
+  lv.setUint32(0,0x04034b50,true);
+  lv.setUint16(4,20,true);
+  lv.setUint16(6,0x0800,true);
+  lv.setUint16(8,0,true);
+  lv.setUint16(10,dosTime,true);
+  lv.setUint16(12,dosDate,true);
+  lv.setUint32(14,crc,true);
+  lv.setUint32(18,sz,true);
+  lv.setUint32(22,sz,true);
+  lv.setUint16(26,nb.length,true);
+  lv.setUint16(28,0,true);
+  lh.set(nb,30);
+  const ch=new Uint8Array(46+nb.length),cv=new DataView(ch.buffer);
+  cv.setUint32(0,0x02014b50,true);
+  cv.setUint16(4,20,true);
+  cv.setUint16(6,20,true);
+  cv.setUint16(8,0x0800,true);
+  cv.setUint16(10,0,true);
+  cv.setUint16(12,dosTime,true);
+  cv.setUint16(14,dosDate,true);
+  cv.setUint32(16,crc,true);
+  cv.setUint32(20,sz,true);
+  cv.setUint32(24,sz,true);
+  cv.setUint16(28,nb.length,true);
+  cv.setUint16(30,0,true);
+  cv.setUint16(32,0,true);
+  cv.setUint16(34,0,true);
+  cv.setUint16(36,0,true);
+  cv.setUint32(38,0,true);
+  cv.setUint32(42,offset,true);
+  ch.set(nb,46);
+  locals.push(lh,db);
+  centrals.push(ch);
+  offset+=lh.length+db.length;
+  cdSize+=ch.length;
+ });
+ const eocd=new Uint8Array(22),ev=new DataView(eocd.buffer);
+ ev.setUint32(0,0x06054b50,true);
+ ev.setUint16(4,0,true);
+ ev.setUint16(6,0,true);
+ ev.setUint16(8,entries.length,true);
+ ev.setUint16(10,entries.length,true);
+ ev.setUint32(12,cdSize,true);
+ ev.setUint32(16,offset,true);
+ ev.setUint16(20,0,true);
+ const out=new Uint8Array(offset+cdSize+22);
+ let pos=0;
+ locals.forEach(p=>{out.set(p,pos);pos+=p.length});
+ centrals.forEach(p=>{out.set(p,pos);pos+=p.length});
+ out.set(eocd,pos);
+ return out;
+}
+
+/** Konversi indeks kolom 0-based ke huruf kolom Excel (A, B, ..., Z, AA, ...). */
+function xlsxColName(idx){
+ let n=idx+1,s='';
+ while(n>0){const r=(n-1)%26;s=String.fromCharCode(65+r)+s;n=Math.floor((n-1)/26)}
+ return s;
+}
+
+/** Membangun file Excel asli (.xlsx / Office Open XML) siap unduh dari array baris + metadata judul & lebar kolom. */
+function buildXlsx(sheetName,rows,opts={}){
+ const escXml=v=>String(v??'').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g,'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&apos;');
+ const cleanSheet=(String(sheetName||'Sheet1').replace(/[\\/?*\[\]:]/g,' ').trim().slice(0,31))||'Sheet1';
+ const colCount=Math.max(1,...rows.map(r=>r.length));
+ const lastCol=xlsxColName(colCount-1);
+ const titles=Array.isArray(opts.titles)?opts.titles:[];
+ const headerRowIdx=titles.length+1;
+ const totalRows=titles.length+rows.length;
+ const widths=Array.isArray(opts.colWidths)?opts.colWidths:[];
+ const colsXml=Array.from({length:colCount},(_,i)=>{
+  const w=Number(widths[i])||14;
+  return `<col min="${i+1}" max="${i+1}" width="${w}" customWidth="1"/>`;
+ }).join('');
+ const cellText=(ref,val,s)=>`<c r="${ref}" t="inlineStr" s="${s}"><is><t xml:space="preserve">${escXml(val)}</t></is></c>`;
+ const cellNum=(ref,val,s)=>`<c r="${ref}" s="${s}"><v>${Number(val)}</v></c>`;
+ const sheetRows=[];
+ titles.forEach((txt,ti)=>{
+  const rNum=ti+1,st=ti===0?1:2,ht=ti===0?22:17;
+  sheetRows.push(`<row r="${rNum}" ht="${ht}" customHeight="1">${cellText('A'+rNum,txt,st)}</row>`);
+ });
+ rows.forEach((row,ri)=>{
+  const rNum=titles.length+ri+1,isHdr=ri===0;
+  const cells=row.map((v,ci)=>{
+   const ref=xlsxColName(ci)+rNum;
+   if(isHdr)return cellText(ref,v,3);
+   const isNumeric=!isHdr&&typeof v==='number'&&Number.isFinite(v);
+   return isNumeric?cellNum(ref,v,5):cellText(ref,v,4);
+  }).join('');
+  sheetRows.push(`<row r="${rNum}"${isHdr?' ht="24" customHeight="1"':''}>${cells}</row>`);
+ });
+ const mergesXml=titles.length&&colCount>1?`<mergeCells count="${titles.length}">${titles.map((_,ti)=>`<mergeCell ref="A${ti+1}:${lastCol}${ti+1}"/>`).join('')}</mergeCells>`:'';
+ const freezeXml=rows.length?`<sheetViews><sheetView workbookViewId="0"><pane ySplit="${headerRowIdx}" topLeftCell="A${headerRowIdx+1}" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>`:'<sheetViews><sheetView workbookViewId="0"/></sheetViews>';
+
+ const contentTypes='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+  +'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+  +'<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+  +'<Default Extension="xml" ContentType="application/xml"/>'
+  +'<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
+  +'<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
+  +'<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>'
+  +'</Types>';
+
+ const rootRels='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+  +'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+  +'<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>'
+  +'</Relationships>';
+
+ const workbook='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+  +'<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+  +`<sheets><sheet name="${escXml(cleanSheet)}" sheetId="1" r:id="rId1"/></sheets>`
+  +'</workbook>';
+
+ const wbRels='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+  +'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+  +'<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>'
+  +'<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>'
+  +'</Relationships>';
+
+ const styles='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+  +'<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+  +'<fonts count="4">'
+  +'<font><sz val="10"/><name val="Arial"/></font>'
+  +'<font><b/><sz val="13"/><name val="Arial"/></font>'
+  +'<font><sz val="10"/><color rgb="FF555555"/><name val="Arial"/></font>'
+  +'<font><b/><sz val="10"/><name val="Arial"/></font>'
+  +'</fonts>'
+  +'<fills count="3">'
+  +'<fill><patternFill patternType="none"/></fill>'
+  +'<fill><patternFill patternType="gray125"/></fill>'
+  +'<fill><patternFill patternType="solid"><fgColor rgb="FFD9E2F3"/><bgColor indexed="64"/></patternFill></fill>'
+  +'</fills>'
+  +'<borders count="2">'
+  +'<border><left/><right/><top/><bottom/><diagonal/></border>'
+  +'<border><left style="thin"><color rgb="FFCBD3DF"/></left><right style="thin"><color rgb="FFCBD3DF"/></right><top style="thin"><color rgb="FFCBD3DF"/></top><bottom style="thin"><color rgb="FFCBD3DF"/></bottom><diagonal/></border>'
+  +'</borders>'
+  +'<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
+  +'<cellXfs count="6">'
+  +'<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
+  +'<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment vertical="center"/></xf>'
+  +'<xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment vertical="center"/></xf>'
+  +'<xf numFmtId="0" fontId="3" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="center" wrapText="1"/></xf>'
+  +'<xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment vertical="center"/></xf>'
+  +'<xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center"/></xf>'
+  +'</cellXfs>'
+  +'<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>'
+  +'</styleSheet>';
+
+ const worksheet='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+  +'<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+  +'<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>'
+  +`<dimension ref="A1:${lastCol}${Math.max(1,totalRows)}"/>`
+  +freezeXml
+  +'<sheetFormatPr defaultRowHeight="18"/>'
+  +`<cols>${colsXml}</cols>`
+  +`<sheetData>${sheetRows.join('')}</sheetData>`
+  +mergesXml
+  +'<pageMargins left="0.5" right="0.5" top="0.5" bottom="0.5" header="0.3" footer="0.3"/>'
+  +'<pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/>'
+  +'</worksheet>';
+
+ return zipStore([
+  {name:'[Content_Types].xml',data:contentTypes},
+  {name:'_rels/.rels',data:rootRels},
+  {name:'xl/workbook.xml',data:workbook},
+  {name:'xl/_rels/workbook.xml.rels',data:wbRels},
+  {name:'xl/styles.xml',data:styles},
+  {name:'xl/worksheets/sheet1.xml',data:worksheet}
+ ]);
+}
+
 function runExcelExport(){
  const f=$('#exp_from').value,t=$('#exp_to').value,hide=$('#exp_hide').checked;
  if(f&&t&&f>t){updExpHint();return}
  const rows=mutasiRows(f,t,hide);
  const fl=[F.cat&&'Kategori: '+F.cat,F.st&&'Status: '+F.st,F.q&&'Pencarian: '+F.q].filter(Boolean).join(' | ');
- // SpreadsheetML requires Styles before Worksheet; also remove XML-illegal control characters.
- const escXml=v=>String(v??'').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g,'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&apos;');
- const data=[['Kode','Nama Suku Cadang','Lokasi','Stok Awal','Jumlah Masuk','Jumlah Keluar','Sisa Stok','Satuan'],...rows.map(r=>[r.i.sku,r.i.name,r.i.loc,r.opening,r.masuk,r.keluar,r.ending,r.i.unit])];
- const xmlRows=data.map((row,ri)=>'<Row>'+row.map((v,ci)=>{
-  const numeric=ri>0&&ci>=3&&ci<=6&&v!==''&&v!==null&&Number.isFinite(Number(v));
-  const value=numeric?String(Number(v)):escXml(v);
-  return `<Cell${ri===0?' ss:StyleID="Header"':''}><Data ss:Type="${numeric?'Number':'String'}">${value}</Data></Cell>`;
- }).join('')+'</Row>').join('');
- const xml=`<?xml version="1.0" encoding="UTF-8"?>\n<?mso-application progid="Excel.Sheet"?>\n<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet" xmlns:html="http://www.w3.org/TR/REC-html40"><Styles><Style ss:ID="Default" ss:Name="Normal"><Alignment ss:Vertical="Bottom"/><Borders/><Font ss:FontName="Arial" ss:Size="10"/><Interior/><NumberFormat/><Protection/></Style><Style ss:ID="Header"><Font ss:Bold="1"/><Interior ss:Color="#D9E2F3" ss:Pattern="Solid"/></Style></Styles><Worksheet ss:Name="Laporan Mutasi"><Table ss:ExpandedColumnCount="8" ss:ExpandedRowCount="${data.length+3}" x:FullColumns="1" x:FullRows="1"><Row><Cell ss:MergeAcross="7"><Data ss:Type="String">Laporan Mutasi &amp; Daftar Suku Cadang</Data></Cell></Row><Row><Cell ss:MergeAcross="7"><Data ss:Type="String">Periode: ${escXml(periodLabel(f,t))}</Data></Cell></Row><Row><Cell ss:MergeAcross="7"><Data ss:Type="String">Dicetak: ${escXml(today()+' '+wibTime()+' WIB | Filter: '+(fl||'Tidak ada'))}</Data></Cell></Row>${xmlRows}</Table><WorksheetOptions xmlns="urn:schemas-microsoft-com:office:excel"><PageSetup><Layout x:Orientation="Landscape"/></PageSetup><Print><ValidPrinterInfo/><PaperSizeIndex>9</PaperSizeIndex><Scale>85</Scale></Print><Selected/><Panes><Pane><Number>3</Number><ActiveRow>3</ActiveRow><ActiveCol>0</ActiveCol></Pane></Panes></WorksheetOptions></Worksheet></Workbook>`;
+ const data=[
+  ['Kode','Nama Suku Cadang','Lokasi','Stok Awal','Jumlah Masuk','Jumlah Keluar','Sisa Stok','Satuan'],
+  ...rows.map(r=>[r.i.sku||'',r.i.name||'',r.i.loc||'',Number(r.opening)||0,Number(r.masuk)||0,Number(r.keluar)||0,Number(r.ending)||0,r.i.unit||''])
+ ];
+ const xlsx=buildXlsx('Laporan Mutasi',data,{
+  titles:[
+   'Laporan Mutasi & Daftar Suku Cadang',
+   'Periode: '+periodLabel(f,t),
+   'Dicetak: '+today()+' '+wibTime()+' WIB | Filter: '+(fl||'Tidak ada')+(hide?' | Barang tanpa pergerakan disembunyikan':'')
+  ],
+  colWidths:[14,36,12,13,14,14,13,11]
+ });
  closeExportDialog();
- dl('laporan-mutasi-sparepart-'+today()+'.xls',xml,'application/vnd.ms-excel;charset=utf-8');
+ dl('laporan-mutasi-sparepart-'+today()+'.xlsx',xlsx,'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
 }
 
 /**
