@@ -2822,8 +2822,8 @@ function vProc(){
       <small class="mt" style="font-weight:600">${pct}%</small>
      </div>
      <button class="btn s" onclick="printReqFormById('${f.id}',event)" title="Cetak Ulang PDF Form Request">🖨️ PDF</button>
-     ${currentUser==='user'?`<button class="btn s" style="background:var(--wa-bg);color:var(--wa);border-color:var(--wa);font-weight:600" onclick="returnReqFormToDraft('${f.id}',event)" title="Kembalikan item PR ini ke daftar draft pesanan (belum diproses)">${pend==='ret_'+f.id?'Yakin Kembalikan ke Draft?':'↩ Kembalikan ke Draft'}</button>`:''}
-     <button class="btn s d" onclick="delReqForm('${f.id}',event)" title="${hasRecv?'Tutup sisa pesanan & arsipkan barang yang sudah diterima':'Hapus Form Request'}">${pend==='prf_'+f.id?(hasRecv?'Yakin Tutup & Arsipkan?':'Yakin?'):'Hapus'}</button>
+     ${currentUser==='user'?`<button class="btn s" style="background:var(--wa-bg);color:var(--wa);border-color:var(--wa);font-weight:600" onclick="returnReqFormToDraft('${f.id}',event)" title="Kembalikan item PR ini ke daftar draft pesanan (belum diproses)">${pend==='ret_'+f.id?'Yakin Kembalikan ke Draft?':'↩ Kembalikan ke Draft'}</button>
+     <button class="btn s d" onclick="delReqForm('${f.id}',event)" title="${hasRecv?'Tutup sisa pesanan & arsipkan barang yang sudah diterima':'Hapus Form Request'}">${pend==='prf_'+f.id?(hasRecv?'Yakin Tutup & Arsipkan?':'Yakin?'):'Hapus'}</button>`:''}
      <span style="font-size:14px;color:var(--mt);padding:0 4px">${isOpen?'▲':'▼'}</span>
     </div>
    </div>
@@ -3121,6 +3121,7 @@ function returnReqFormToDraft(formId, ev){
 /** Menghapus Form PR berjalan dengan konfirmasi dua klik. Bila sudah ada barang diterima sebagian, barang yang masuk diarsipkan agar jejak audit terjaga. */
 function delReqForm(formId,ev){
  if(ev)ev.stopPropagation();
+ if(currentUser!=='user')return toast('Akses ditolak! Hanya User utama yang dapat menghapus Form Request.');
  const f=(S.reqForms||[]).find(x=>x.id===formId);
  if(!f)return;
  const hasReceivedParts=(f.items||[]).some(x=>rowRecv(x)>0);
@@ -3361,6 +3362,7 @@ function stampLegacyOpnames(){
 function opnameGroupsHtml(){
  const gs=opnameGroups();
  if(!gs.length)return '<div class="card mt" style="text-align:center;padding:20px">Belum ada riwayat stock opname.</div>';
+ const canDel=currentUser==='user';
  const openId=openOpnId===null?gs[0].id:openOpnId;
  return gs.map(g=>{
   const isOpen=openId===g.id,diffN=g.rows.filter(o=>o.diff!==0).length;
@@ -3373,7 +3375,7 @@ function opnameGroupsHtml(){
    <td class="r"><b style="color:${o.diff<0?'var(--er)':'var(--ok)'}">${o.diff>0?'+':''}${num(o.diff)}</b></td>
    <td>${esc(o.pic||'-')}${o.picTitle?`<small>${esc(o.picTitle)}</small>`:''}</td>
    <td>${esc(o.note||'-')}</td>
-   <td><button class="btn s d" onclick="delOpnameRecord('${o.id}')">${pend==='opn_'+o.id?'Yakin Hapus?':'Hapus'}</button></td>
+   ${canDel?`<td><button class="btn s d" onclick="delOpnameRecord('${o.id}')">${pend==='opn_'+o.id?'Yakin Hapus?':'Hapus'}</button></td>`:''}
   </tr>`).join(''):'';
   return `<div class="card pr-card ${isOpen?'open':''}">
    <div class="pr-head" onclick="toggleOpnameGroup('${esc(g.id)}')">
@@ -3385,11 +3387,11 @@ function opnameGroupsHtml(){
      <div class="mt" style="font-size:12px;margin-top:3px">Tanggal: ${esc(g.date)} &nbsp;|&nbsp; PIC: ${esc(pics)} &nbsp;|&nbsp; Klik untuk ${isOpen?'menyembunyikan':'melihat'} daftar sparepart</div>
     </div>
     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-     <button class="btn s d" onclick="delOpnameGroup('${esc(g.id)}',event)" title="Hapus seluruh riwayat grup ini (stok tidak berubah)">${pend==='opg_'+g.id?'Yakin Hapus Grup?':'Hapus Grup'}</button>
+     ${canDel?`<button class="btn s d" onclick="delOpnameGroup('${esc(g.id)}',event)" title="Hapus seluruh riwayat grup ini (stok tidak berubah)">${pend==='opg_'+g.id?'Yakin Hapus Grup?':'Hapus Grup'}</button>`:''}
      <span style="font-size:14px;color:var(--mt);padding:0 4px">${isOpen?'▲':'▼'}</span>
     </div>
    </div>
-   ${isOpen?`<div class="pr-body"><div class="tw" style="background:var(--sf);border:1px solid var(--bd)"><table><thead><tr><th class="c" style="width:42px">No</th><th>Barang</th><th class="r">Stok Sistem</th><th class="r">Stok Fisik</th><th class="r">Selisih</th><th>PIC</th><th>Keterangan</th><th>Aksi</th></tr></thead><tbody>${rows}</tbody></table></div></div>`:''}
+   ${isOpen?`<div class="pr-body"><div class="tw" style="background:var(--sf);border:1px solid var(--bd)"><table><thead><tr><th class="c" style="width:42px">No</th><th>Barang</th><th class="r">Stok Sistem</th><th class="r">Stok Fisik</th><th class="r">Selisih</th><th>PIC</th><th>Keterangan</th>${canDel?'<th>Aksi</th>':''}</tr></thead><tbody>${rows}</tbody></table></div></div>`:''}
   </div>`;
  }).join('');
 }
@@ -3401,9 +3403,10 @@ function toggleOpnameGroup(id){
  render();
 }
 
-/** Hapus seluruh riwayat satu grup opname (dua klik). Stok TIDAK dikembalikan, sama seperti hapus per baris. */
+/** Hapus seluruh riwayat satu grup opname (dua klik). Stok TIDAK dikembalikan, sama seperti hapus per baris. Khusus User. */
 function delOpnameGroup(id,ev){
  if(ev)ev.stopPropagation();
+ if(currentUser!=='user')return toast('Akses ditolak! Hanya User utama yang dapat menghapus riwayat Stock Opname.');
  if(pend!=='opg_'+id){
   pend='opg_'+id;
   render();
@@ -3539,6 +3542,7 @@ function updOpnameQueueActual(index,val){
 function updOpnameQueueNote(index,val){
  if(!OPQ||index<0||index>=OPQ.length)return;
  OPQ[index].note=String(val||'').trim();
+ qSave();
 }
 
 /** Hapus satu baris dari daftar pemeriksaan opname. */
@@ -3604,6 +3608,7 @@ function saveOpname(){
 }
 
 function delOpnameRecord(id){
+ if(currentUser!=='user')return toast('Akses ditolak! Hanya User utama yang dapat menghapus riwayat Stock Opname.');
  if(pend!=='opn_'+id){
   pend='opn_'+id;
   render();
